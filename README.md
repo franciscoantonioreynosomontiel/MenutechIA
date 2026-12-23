@@ -23,7 +23,8 @@ de datos: la clave de API se pega en el navegador y se guarda en `localStorage`.
 
 1. Abre `https://usuario.github.io/MenutechIA/openhands.html`.
 2. Pega tu clave de API de OpenHands (Settings → API Keys).
-3. Opcional: indica `owner/repo` y la rama si quieres que clone un repositorio.
+3. Conecta tu cuenta de GitHub en OpenHands y elige el repositorio en la lista.
+   No hay que escribir ramas: la rama y el Pull Request los crea OpenHands.
 4. Escribe la instrucción y observa acciones, terminal y respuesta del agente.
 
 Se apoya en estos endpoints (verificados contra el esquema OpenAPI del servidor):
@@ -31,6 +32,8 @@ Se apoya en estos endpoints (verificados contra el esquema OpenAPI del servidor)
 | Uso | Endpoint |
 |---|---|
 | Cuenta | `GET /api/v1/users/me` |
+| Cuenta de GitHub | `GET /api/v1/users/git-info` |
+| Repositorios | `GET /api/v1/git/repositories/search?provider=github` |
 | Historial | `GET /api/v1/app-conversations/search` |
 | Crear conversación | `POST /api/v1/app-conversations` |
 | Progreso del sandbox | `GET /api/v1/app-conversations/start-tasks?ids=` |

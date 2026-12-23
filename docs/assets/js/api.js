@@ -142,7 +142,7 @@ async function readSettings() {
   const map = Object.fromEntries((rows ?? []).map((row) => [row.key, row.value]));
   return {
     platformName: map.platform_name ?? 'MenutechIA',
-    accent: map.platform_accent ?? '#6d5efc',
+    accent: map.platform_accent ?? '#f97316',
     logoUrl: map.platform_logo_url ?? '',
     llmProvider: map.llm_provider ?? 'openai',
     llmModel: map.llm_model ?? '',
