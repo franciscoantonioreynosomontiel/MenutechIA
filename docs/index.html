@@ -3,58 +3,34 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>MenutechIA · OpenHands</title>
-    <meta name="description" content="Chat con OpenHands sobre tus repositorios de GitHub" />
-    <meta name="theme-color" content="#f97316" />
+    <title>Chat</title>
+    <meta name="description" content="Chat con el agente para trabajar sobre tu repositorio" />
+    <meta name="theme-color" content="#faf7f2" />
     <link rel="stylesheet" href="assets/styles.css" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
     <style>
       #connect-modal { display: none; }
-      #connect-modal.visible { display: flex; }
-      .modal .divider { height: 1px; background: var(--border-soft); margin: 4px 0; }
-      .steps-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
-      #repo-badge { cursor: pointer; }
+      #connect-modal.visible { display: grid; }
     </style>
   </head>
   <body>
     <div class="app">
       <aside class="sidebar">
-        <div class="sidebar-head">
-          <div class="brand">
-            <img data-brand-logo alt="" hidden />
-            <span class="brand-mark" data-brand-mark>M</span>
-            <span data-brand-name>MenutechIA</span>
-          </div>
-        </div>
-        <button class="btn btn-primary" id="new-conversation">+ Nueva conversación</button>
-        <div class="sidebar-section-label" style="display: flex; justify-content: space-between; align-items: center">
+        <button class="btn btn-primary" id="new-conversation" type="button">Nueva conversación</button>
+        <div class="sidebar-section-label">
           <span>Conversaciones</span>
           <button class="btn btn-ghost btn-sm" id="refresh-history" type="button" title="Actualizar">↻</button>
         </div>
         <div class="conv-list" id="conversation-list"></div>
         <div class="sidebar-foot">
-          <button class="btn btn-ghost btn-sm" id="connect-open" type="button">Cuenta y repositorio</button>
-          <div class="user-chip">
-            <div class="avatar" id="account-avatar">·</div>
-            <div style="min-width: 0">
-              <div class="name" id="account-name">Sin conectar</div>
-              <div class="role" id="account-meta">Conecta tu cuenta</div>
-            </div>
-          </div>
+          <button class="btn btn-ghost btn-sm" id="connect-open" type="button" style="justify-content: flex-start">Configuración</button>
         </div>
       </aside>
 
       <main class="main">
         <header class="topbar">
-          <div class="repo">
-            <span class="conv-title" id="conv-title"></span>
-            <button class="badge badge-plain" id="repo-badge" type="button" title="Cambiar repositorio">Sin repositorio</button>
-            <span class="badge badge-accent hidden" id="gh-badge"></span>
-            <span class="badge badge-plain" id="run-status">Sin conversación</span>
-          </div>
-          <div class="topbar-actions">
-            <a class="btn btn-sm hidden" id="open-in-openhands" target="_blank" rel="noopener">Abrir en OpenHands</a>
-          </div>
+          <span class="conv-title" id="conv-title"></span>
+          <span class="pill hidden" id="run-status"></span>
         </header>
 
         <div class="chat-scroll" id="chat-scroll">
@@ -65,13 +41,13 @@
           <div class="composer">
             <div class="sending-indicator" id="sending">
               <span class="spinner"></span>
-              <span id="sending-text">OpenHands está trabajando…</span>
+              <span>Trabajando…</span>
             </div>
             <form id="composer-form">
               <div class="composer-box">
                 <label for="prompt" class="hidden">Instrucción</label>
-                <textarea id="prompt" rows="1" placeholder="Pide un cambio a OpenHands…"></textarea>
-                <button class="send" id="send" type="submit" aria-label="Enviar instrucción">➤</button>
+                <textarea id="prompt" rows="1" placeholder="Escribe lo que necesitas…"></textarea>
+                <button class="send" id="send" type="submit" aria-label="Enviar">➤</button>
               </div>
             </form>
             <div class="composer-meta">
@@ -83,27 +59,22 @@
       </main>
     </div>
 
-    <!-- conexión: cuenta de OpenHands + cuenta de GitHub + repositorio -->
     <div class="modal-backdrop" id="connect-modal">
       <div class="modal">
         <div class="spread">
-          <h3>Conectar</h3>
-          <button class="btn btn-ghost btn-sm" type="button" data-close>Ahora no</button>
+          <h3>Configuración</h3>
+          <button class="btn btn-ghost btn-sm" type="button" data-close>Cerrar</button>
         </div>
-        <p class="modal-sub">
-          Tu clave se guarda solo en este navegador. Los repositorios salen de la
-          cuenta de GitHub que tengas conectada en OpenHands.
-        </p>
+        <p class="modal-sub">La clave se guarda solo en este navegador.</p>
         <form id="connect-form" class="stack">
-          <div class="auth-error" id="connect-error" role="alert"></div>
+          <div class="auth-error hidden" id="connect-error" role="alert"></div>
 
           <div class="field">
             <div class="spread">
-              <label for="oh-key">1 · Clave de API de OpenHands</label>
-              <button class="btn btn-ghost btn-sm hidden" id="change-key" type="button">Cambiar clave</button>
+              <label for="oh-key">1 · Clave de acceso</label>
+              <button class="btn btn-ghost btn-sm hidden" id="change-key" type="button">Cambiar</button>
             </div>
-            <input id="oh-key" type="password" autocomplete="off" placeholder="oh_…" required />
-            <span class="hint">En app.all-hands.dev → Settings → API Keys.</span>
+            <input id="oh-key" type="password" autocomplete="off" placeholder="Pega aquí tu clave" required />
           </div>
 
           <details id="advanced">
@@ -116,34 +87,28 @@
 
           <div class="row">
             <button class="btn btn-primary" id="connect-submit" type="submit">Continuar</button>
-            <span class="steps-line" id="connect-hint">Paso 1 de 2</span>
           </div>
-
-          <div class="divider"></div>
 
           <section id="repo-step" class="stack hidden">
             <div class="field">
-              <label>2 · Cuenta de GitHub y repositorio</label>
+              <label>2 · Repositorio de trabajo</label>
               <div class="gh-row" id="gh-row">
-                <img id="gh-avatar" alt="" hidden />
                 <div style="min-width: 0">
-                  <div class="gh-name" id="gh-login">Comprobando…</div>
-                  <div class="gh-note" id="gh-note">Buscando tu cuenta conectada</div>
+                  <div class="gh-name" id="gh-login">Cargando…</div>
+                  <div class="gh-note" id="gh-note">Buscando repositorios disponibles</div>
                 </div>
-                <a class="btn btn-sm" id="gh-connect" href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">Conectar GitHub</a>
+                <a class="btn btn-sm hidden" id="gh-connect" href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">Abrir ajustes</a>
               </div>
             </div>
 
             <div class="field" id="repo-field">
               <input id="repo-search" placeholder="Buscar repositorio…" autocomplete="off" />
               <div class="repo-options" id="repo-options"></div>
-              <span class="hint">
-                La rama y el Pull Request los crea OpenHands; no hace falta escribirlos.
-              </span>
+              <span class="hint">La rama y el Pull Request se crean automáticamente.</span>
             </div>
 
             <div class="row">
-              <button class="btn btn-primary" id="connect-done" type="button">Empezar a usar OpenHands</button>
+              <button class="btn btn-primary" id="connect-done" type="button">Guardar</button>
             </div>
           </section>
         </form>

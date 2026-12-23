@@ -40,7 +40,7 @@ docs/                    ← esto publica GitHub Pages
   assets/styles.css
   assets/js/app.js       cliente de la API de OpenHands
   assets/js/util.js
-  assets/js/config.js    nombre, color y logo (opcional)
+  assets/js/config.js    color y servidor (opcional)
 ```
 
 ## Publicarlo en GitHub Pages
@@ -75,9 +75,7 @@ directamente sin proxy.
 
 ```js
 window.MENUTECH_CONFIG = {
-  platformName: 'MenutechIA',
   accent: '#f97316',
-  logoUrl: '',
   openhandsUrl: 'https://app.all-hands.dev',
 };
 ```
