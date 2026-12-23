@@ -5,9 +5,24 @@
 // repositorio; la rama y el Pull Request los crea OpenHands.
 
 import { el, escapeHtml, relativeTime, toast } from './util.js';
-import { applyBranding } from './runtime.js';
 
-const DEFAULT_BASE = 'https://app.all-hands.dev';
+const config = window.MENUTECH_CONFIG ?? {};
+const DEFAULT_BASE = config.openhandsUrl || 'https://app.all-hands.dev';
+
+function applyBranding() {
+  document.documentElement.style.setProperty('--accent', config.accent || '#f97316');
+  document.querySelectorAll('[data-brand-name]').forEach((node) => {
+    node.textContent = config.platformName || 'MenutechIA';
+  });
+  document.querySelectorAll('[data-brand-logo]').forEach((node) => {
+    if (config.logoUrl) {
+      node.src = config.logoUrl;
+      node.hidden = false;
+    } else {
+      node.hidden = true;
+    }
+  });
+}
 const GITHUB_SETTINGS_URL = 'https://app.all-hands.dev/settings';
 
 const STORE = {
@@ -37,6 +52,7 @@ const nodes = {
   list: document.getElementById('conversation-list'),
   status: document.getElementById('run-status'),
   repoBadge: document.getElementById('repo-badge'),
+  title: document.getElementById('conv-title'),
   ghBadge: document.getElementById('gh-badge'),
   openLink: document.getElementById('open-in-openhands'),
   prompt: document.getElementById('prompt'),
@@ -210,6 +226,10 @@ function renderHistory() {
 
 function renderHeader() {
   const conversation = state.conversation;
+  nodes.title.textContent = conversation?.title || '';
+  document.title = conversation?.title
+    ? `${conversation.title} · MenutechIA`
+    : 'MenutechIA · OpenHands';
   const repo = conversation?.selected_repository || state.repo;
   nodes.repoBadge.textContent = repo || 'Elegir repositorio';
   nodes.repoBadge.classList.toggle('badge-accent', Boolean(repo));

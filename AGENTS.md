@@ -2,44 +2,51 @@
 
 Memoria del repositorio para futuras sesiones.
 
-## Arquitectura (no cambiar sin acordarlo con el usuario)
+## Qué es
 
-- **Sin backend Node, sin Docker.** El usuario quiso explícitamente "solo HTML,
-  CSS, JS y Supabase", y que el SQL se pegue a mano en Supabase.
-- Frontend estático en `docs/` (GitHub Pages, *Deploy from a branch* → `/docs`).
-  No hay bundler ni build: los archivos se publican tal cual.
-- Datos y sesión: Supabase Auth + PostgREST + RLS + Realtime (cliente propio en
-  `docs/assets/js/api.js`; Realtime usa `@supabase/supabase-js` desde jsDelivr).
-- Operaciones privilegiadas: Edge Function `api` (GitHub App, usuarios, ajustes,
-  disparo de tareas) y Edge Function `github-webhook`.
-- Ejecución del agente: GitHub Actions en el repositorio de trabajo con
-  `supabase/templates/openhands-task.yml`; el workflow reporta a
-  `/functions/v1/api/conversations/:id/events` con `x-runner-token`.
+Página estática (`docs/`) que da un chat propio sobre **OpenHands Cloud**.
+Decisión del usuario: **sin backend, sin Supabase, sin permisos** por ahora.
+Solo HTML, CSS y JS, publicado con GitHub Pages desde `/docs`.
 
-## Modo prueba sin permisos
+Flujo: el usuario pega su API key, elige cuenta de GitHub y repositorio, y la
+página llama a la API V1 de OpenHands directamente desde el navegador
+(`access-control-allow-origin: *` verificado).
 
-`docs/openhands.html` + `docs/assets/js/openhands.js` hablan directamente con
-OpenHands Cloud (`/api/v1/app-conversations`, `start-tasks`, `events/search`,
-`send-message`) usando una API key pegada por el usuario en `localStorage`.
-Es la vía para "hacerlo funcionar" antes de RLS y login. No mezclar esta página
-con el flujo con permisos (`chat.html`).
+## Estructura
 
-## Convenciones
+```
+docs/index.html          chat (todo el flujo vive aquí)
+docs/assets/styles.css   tema claro con naranjas (#f97316)
+docs/assets/js/app.js    cliente OpenHands: conversaciones, eventos, envío
+docs/assets/js/util.js   escapeHtml, el, toast, relativeTime
+docs/assets/js/config.js nombre, color, logo, servidor
+```
 
-- Todo el texto de interfaz y la documentación van en español.
-- El backend antiguo usaba JSON camelCase; `api.js` mantiene esa forma hacia la
-  UI (`conversationFromRow`, `eventFromRow`, etc.) para no tocar las vistas.
-- Las rutas de `api()` imitan la API antigua (`/api/admin/...`,
-  `/api/conversations/...`) y se resuelven en el navegador o en la Edge Function.
-- SQL idempotente: `schema.sql` se puede reejecutar; usa `if not exists`,
-  `drop policy if exists` y `on conflict`.
+## Endpoints usados
+
+- `GET /api/v1/users/me`
+- `GET /api/v1/users/git-info`
+- `GET /api/v1/git/repositories/search?provider=github&limit=100`
+- `GET /api/v1/app-conversations/search?limit=20`
+- `POST /api/v1/app-conversations` (`initial_message`, `selected_repository`)
+- `GET /api/v1/app-conversations/start-tasks?ids=…` (estados WORKING…READY/ERROR)
+- `GET /api/v1/app-conversations?ids=…` (`execution_status`, `conversation_ui_url`)
+- `GET /api/v1/conversation/{id}/events/search?limit=100`
+- `POST /api/v1/app-conversations/{id}/send-message`
+
+No se envía rama: OpenHands la crea junto al Pull Request.
+
+## Reglas
+
+- No añadir Supabase, login, roles ni base de datos sin que lo pida el usuario.
+- Interfaz y textos en español, tema claro con naranja.
+- La clave de API solo en `localStorage`; nunca en el repositorio ni en el código.
+- Eventos: `MessageEvent` (mensaje), `ActionEvent` (herramienta), `ObservationEvent`
+  (resultado), `ErrorEvent`. Ordenar por `timestamp`; deduplicar por `id`.
 
 ## Verificación
 
-- SQL: aplicar `supabase/schema.sql` sobre Postgres 16 con stubs de `auth.users`,
-  `auth.uid()`, roles `anon`/`authenticated` y publicación `supabase_realtime`.
-- Edge Functions: `deno check` sobre `supabase/functions/*/index.ts`.
-- Frontend: prueba con Chromium interceptando las llamadas a Supabase
-  (auth, rest, functions) para validar login, panel y chat sin proyecto real.
-- Workflow: `yaml.safe_load` + `bash -n` de cada bloque `run` + `py_compile`
-  del script embebido del agente.
+`deno`/`node` no ejecutan DOM: se prueba con Chromium + `puppeteer-core`
+interceptando un servidor simulado de la API (auth, git-info, repositorios,
+start-tasks, eventos, send-message). Comprobar: conectar clave, listar repos,
+crear conversación con `selected_repository`, pintar eventos y enviar seguimiento.
