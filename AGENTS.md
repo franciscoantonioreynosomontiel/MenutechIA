@@ -12,6 +12,10 @@ Flujo: el usuario pega su API key, elige cuenta de GitHub y repositorio, y la
 página llama a la API V1 de OpenHands directamente desde el navegador
 (`access-control-allow-origin: *` verificado).
 
+El chat es limpio: solo se pintan `MessageEvent` de usuario y asistente. Los
+`ActionEvent`, `ObservationEvent`, salidas de terminal, bloques de código y
+rutas absolutas (`/workspace/...`) no se muestran.
+
 ## Estructura
 
 ```
@@ -34,7 +38,15 @@ docs/assets/js/config.js nombre, color, logo, servidor
 - `GET /api/v1/conversation/{id}/events/search?limit=100`
 - `POST /api/v1/app-conversations/{id}/send-message`
 
-No se envía rama: OpenHands la crea junto al Pull Request.
+`POST /api/v1/app-conversations` acepta `system_message_suffix`. Se usa para
+dos modos, guardados en `localStorage` como `menutech.oh.autopush`:
+
+- Apagado (por defecto): el asistente deja los cambios y espera. El usuario pide
+  el Pull Request con el botón `Crear Pull Request` (envía un mensaje normal).
+- Encendido: al terminar, el asistente hace commit y `git push` a la rama
+  principal (`main`/`master`), sin crear Pull Request.
+
+No se envía rama: OpenHands la gestiona según el modo.
 
 ## Reglas
 
@@ -43,10 +55,15 @@ No se envía rama: OpenHands la crea junto al Pull Request.
 - La clave de API solo en `localStorage`; nunca en el repositorio ni en el código.
 - Eventos: `MessageEvent` (mensaje), `ActionEvent` (herramienta), `ObservationEvent`
   (resultado), `ErrorEvent`. Ordenar por `timestamp`; deduplicar por `id`.
+  Solo se renderizan mensajes de usuario/asistente; el resto es ruido interno.
+- No mostrar rutas absolutas ni código en las respuestas del asistente. El
+  `system_message_suffix` pide respuestas naturales y el cliente limpia residuos.
 
 ## Verificación
 
 `deno`/`node` no ejecutan DOM: se prueba con Chromium + `puppeteer-core`
 interceptando un servidor simulado de la API (auth, git-info, repositorios,
 start-tasks, eventos, send-message). Comprobar: conectar clave, listar repos,
-crear conversación con `selected_repository`, pintar eventos y enviar seguimiento.
+crear conversación con `selected_repository` y `system_message_suffix`, que el
+chat no muestre pasos ni rutas, el switch de publicación automática y los
+botones `Crear Pull Request` / `Publicar en main`.

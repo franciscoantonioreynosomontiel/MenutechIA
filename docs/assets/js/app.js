@@ -15,12 +15,14 @@ const STORE = {
   base: 'menutech.oh.base',
   key: 'menutech.oh.key',
   repo: 'menutech.oh.repo',
+  autopush: 'menutech.oh.autopush',
 };
 
 const state = {
   base: localStorage.getItem(STORE.base) || DEFAULT_BASE,
   key: localStorage.getItem(STORE.key) || '',
   repo: localStorage.getItem(STORE.repo) || '',
+  autopush: localStorage.getItem(STORE.autopush) === '1',
   me: null,
   git: null,
   repos: [],
@@ -37,6 +39,7 @@ const nodes = {
   scroll: document.getElementById('chat-scroll'),
   list: document.getElementById('conversation-list'),
   status: document.getElementById('run-status'),
+  autoBadge: document.getElementById('auto-badge'),
   title: document.getElementById('conv-title'),
   prompt: document.getElementById('prompt'),
   send: document.getElementById('send'),
@@ -58,21 +61,28 @@ const nodes = {
   repoField: document.getElementById('repo-field'),
   repoSearch: document.getElementById('repo-search'),
   repoOptions: document.getElementById('repo-options'),
+  autoMain: document.getElementById('auto-main'),
+  quickActions: document.getElementById('quick-actions'),
+  actionPR: document.getElementById('action-pr'),
+  actionMain: document.getElementById('action-main'),
   done: document.getElementById('connect-done'),
 };
 
 const RUNNING = new Set(['running', 'waiting_for_confirmation', 'paused']);
 const START_LABELS = {
-  WORKING: 'Preparando el entorno…',
-  WAITING_FOR_SANDBOX: 'Esperando un entorno libre…',
-  PREPARING_REPOSITORY: 'Preparando el repositorio…',
-  RUNNING_SETUP_SCRIPT: 'Ejecutando la configuración del proyecto…',
-  SETTING_UP_GIT_HOOKS: 'Preparando el repositorio…',
-  SETTING_UP_SKILLS: 'Cargando utilidades…',
-  STARTING_CONVERSATION: 'Iniciando conversación…',
+  WORKING: 'Preparando…',
+  WAITING_FOR_SANDBOX: 'Buscando espacio…',
+  PREPARING_REPOSITORY: 'Preparando…',
+  RUNNING_SETUP_SCRIPT: 'Preparando…',
+  SETTING_UP_GIT_HOOKS: 'Preparando…',
+  SETTING_UP_SKILLS: 'Preparando…',
+  STARTING_CONVERSATION: 'Iniciando…',
   READY: 'Listo',
-  ERROR: 'No se pudo crear la conversación',
+  ERROR: 'No se pudo empezar',
 };
+
+const PR_REQUEST = 'Publica los cambios y abre un Pull Request, por favor.';
+const MAIN_REQUEST = 'Sube los cambios directamente a la rama principal, sin Pull Request, por favor.';
 
 /* ------------------------------- API --------------------------------- */
 async function oh(path, { method = 'GET', body } = {}) {
@@ -138,6 +148,35 @@ function renderMarkdown(raw) {
   return text.replace(/\n/g, '<br />');
 }
 
+const INTERNAL_MARKERS = [
+  /<REPO_CONTEXT>/i,
+  /<UNTRUSTED_CONTENT>/i,
+  /BEGIN context from/i,
+  /You are OpenHands/i,
+  /<SYSTEM_MESSAGE>/i,
+];
+const INTERNAL_PREFIXES = ['please continue', 'continue please'];
+
+function isInternalMessage(text) {
+  const value = String(text ?? '').trim();
+  if (!value) return true;
+  if (INTERNAL_MARKERS.some((pattern) => pattern.test(value))) return true;
+  const lower = value.toLowerCase();
+  return INTERNAL_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+function cleanAgentText(raw) {
+  let text = String(raw ?? '').replace(/```[^\n]*\n?[\s\S]*?```/g, '').replace(/```/g, '');
+  text = text.replace(/\/workspace\/project\/[^\s`"'()[\]{},;:]+/g, (path) => {
+    if (path.endsWith('/')) return '';
+    const parts = path.split('/').filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : '';
+  });
+  text = text.replace(/\/workspace\/[^\s`"'()[\]{},;:]+/g, '');
+  text = text.replace(/openhands-workspace-[A-Za-z0-9_-]+/g, 'rama de trabajo');
+  return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function statusLabel(status) {
   const map = {
     idle: 'En espera',
@@ -164,11 +203,38 @@ function setStatus(status, detail) {
   nodes.composerStatus.textContent = detail ?? (status ? statusLabel(status) : '');
 }
 
+function isBusy() {
+  return Boolean(state.starting || state.sending || RUNNING.has(state.conversation?.execution_status));
+}
+
 function updateComposer() {
-  const busy = state.starting || state.sending || RUNNING.has(state.conversation?.execution_status);
+  const busy = isBusy();
   nodes.send.disabled = busy || !state.key;
   nodes.prompt.disabled = state.starting;
   nodes.sending.classList.toggle('visible', busy);
+  updateTyping();
+  updateQuickActions();
+}
+
+function updateTyping() {
+  const existing = nodes.messages.querySelector('.typing-row');
+  if (!isBusy() || !nodes.messages.querySelector('.msg.user')) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
+  nodes.messages.append(el(`
+    <div class="typing-row" aria-live="polite" aria-label="El asistente está trabajando">
+      <div class="typing-bubble"><span></span><span></span><span></span></div>
+    </div>
+  `));
+  scrollToBottom();
+}
+
+function updateQuickActions() {
+  const show = Boolean(state.conversation?.id) && !isBusy();
+  nodes.quickActions.classList.toggle('hidden', !show);
+  nodes.actionPR.classList.toggle('hidden', state.autopush);
 }
 
 /* ---------------------------- rendering ------------------------------ */
@@ -207,91 +273,27 @@ function renderHeader() {
   const conversation = state.conversation;
   nodes.title.textContent = conversation?.title || '';
   document.title = conversation?.title || 'Chat';
+  nodes.autoBadge.classList.toggle('hidden', !state.autopush);
   setStatus(conversation?.execution_status ?? null, conversation ? undefined : '');
+  updateQuickActions();
 }
 
 function messageNode(event) {
   const role = event.llm_message?.role ?? event.source;
-  const agent = role !== 'user';
-  const text =
+  const isUser = role === 'user';
+  const isAgent = role === 'agent' || role === 'assistant';
+  if (!isUser && !isAgent) return null;
+
+  let text =
     textFromContent(event.llm_message?.content) || textFromContent(event.extended_content);
-  if (!text.trim()) return null;
+  if (isAgent) text = cleanAgentText(text);
+  if (isInternalMessage(text) || !text.trim()) return null;
+
   return el(`
-    <div class="msg ${agent ? 'agent' : 'user'}" data-event="${event.id}">
-      ${agent ? '<div class="who">Asistente</div>' : ''}
+    <div class="msg ${isAgent ? 'agent' : 'user'}" data-event="${escapeHtml(event.id ?? '')}">
+      ${isAgent ? '<div class="who">Asistente</div>' : ''}
       <div class="bubble">${renderMarkdown(text)}</div>
     </div>
-  `);
-}
-
-const firstLine = (text, max = 96) => {
-  const line = String(text ?? '')
-    .split('\n')
-    .map((item) => item.trim())
-    .find(Boolean) ?? '';
-  return line.length > max ? `${line.slice(0, max)}…` : line;
-};
-
-function describeAction(action) {
-  if (!action) return '';
-  if (typeof action === 'string') return action;
-  if (typeof action.command === 'string') return firstLine(action.command);
-  if (typeof action.path === 'string') return firstLine(action.path);
-  if (Array.isArray(action.commands)) return firstLine(action.commands.join(' · '));
-  const keys = Object.keys(action).filter((key) => !['thought', 'kind'].includes(key));
-  if (!keys.length) return '';
-  return firstLine(JSON.stringify(Object.fromEntries(keys.map((k) => [k, action[k]]))));
-}
-
-function describeObservation(observation = {}) {
-  const raw =
-    textFromContent(observation.content) ||
-    observation.stdout ||
-    observation.output ||
-    observation.text ||
-    '';
-  return firstLine(raw, 110);
-}
-
-function stepRow(event) {
-  const kind = event.kind ?? event.type;
-  if (kind === 'ActionEvent') {
-    const text = describeAction(event.action);
-    const tool = event.tool_name ?? 'paso';
-    return { tool, text: text || 'trabajando…', error: false };
-  }
-  if (kind === 'ObservationEvent') {
-    const observation = event.observation ?? {};
-    const failed = observation.exit_code !== undefined && observation.exit_code !== 0;
-    const text = describeObservation(observation);
-    if (!text && !failed) return null;
-    return {
-      tool: event.tool_name ?? 'resultado',
-      text: text || `terminó con código ${observation.exit_code}`,
-      error: failed,
-    };
-  }
-  return null;
-}
-
-function stepsBlock(events) {
-  const rows = events.map(stepRow).filter(Boolean);
-  if (!rows.length) return null;
-  const label = rows.length === 1 ? '1 paso' : `${rows.length} pasos`;
-  const body = rows
-    .map(
-      (row) => `
-        <div class="step ${row.error ? 'is-error' : ''}">
-          <span class="step-tool">${escapeHtml(row.tool)}</span>
-          <span class="step-text">${escapeHtml(row.text)}</span>
-        </div>`,
-    )
-    .join('');
-  return el(`
-    <details class="steps">
-      <summary><span class="steps-label">${label}</span><span class="steps-hint">ver detalle</span></summary>
-      <div class="steps-body">${body}</div>
-    </details>
   `);
 }
 
@@ -302,21 +304,9 @@ function renderEvents() {
   );
 
   let rendered = 0;
-  let pending = [];
-  const flush = () => {
-    if (!pending.length) return;
-    const block = stepsBlock(pending);
-    pending = [];
-    if (block) {
-      nodes.messages.append(block);
-      rendered += 1;
-    }
-  };
-
   for (const event of events) {
     const kind = event.kind ?? event.type;
     if (kind === 'MessageEvent') {
-      flush();
       const node = messageNode(event);
       if (node) {
         nodes.messages.append(node);
@@ -324,29 +314,27 @@ function renderEvents() {
       }
       continue;
     }
-    if (kind === 'ErrorEvent' || event.error) {
-      flush();
+    if (kind === 'ErrorEvent') {
+      console.warn('OpenHands ErrorEvent', event);
       nodes.messages.append(
         el(
-          `<div class="status-line"><span class="pill is-error">${escapeHtml(
-            event.detail ?? event.error ?? 'Error',
-          )}</span></div>`,
+          '<div class="status-line"><span class="pill is-error">No se pudo completar la tarea. Puedes volver a pedirlo.</span></div>',
         ),
       );
       rendered += 1;
-      continue;
     }
-    pending.push(event);
   }
-  flush();
 
-  if (!rendered) {
+  if (!rendered && state.conversation?.id && isBusy()) {
+    nodes.messages.innerHTML =
+      '<div class="status-line"><span class="pill"><span class="spinner"></span>El asistente está trabajando…</span></div>';
+  } else if (!rendered) {
     nodes.messages.innerHTML = `
       <section class="welcome">
         <h2>¿En qué quieres que trabaje?</h2>
         <p>
-          Describe el cambio con tus palabras. Prepara el entorno, edita los archivos,
-          ejecuta las pruebas y deja el trabajo listo para revisar.
+          Cuéntame qué necesitas con tus palabras. Yo hago el trabajo y te respondo
+          con el resultado, sin terminal ni detalles técnicos.
         </p>
         <div class="suggestions">
           <button class="suggestion" data-prompt="Añade una sección de bienvenida al README">Mejorar el README</button>
@@ -361,6 +349,7 @@ function renderEvents() {
       });
     });
   }
+  updateTyping();
   scrollToBottom();
 }
 
@@ -532,57 +521,96 @@ async function waitForConversation(taskId) {
     const task = Array.isArray(tasks) ? tasks.find((item) => item.id === taskId) ?? tasks[0] : tasks;
     setStatus(task?.status === 'READY' ? 'idle' : 'running', START_LABELS[task?.status] ?? task?.status);
     if (task?.status === 'READY' && task.app_conversation_id) return task.app_conversation_id;
-    if (task?.status === 'ERROR') throw new Error(task.detail ?? 'No se pudo preparar el entorno');
+    if (task?.status === 'ERROR') throw new Error(task.detail ?? 'No se pudo empezar la conversación.');
     await new Promise((resolve) => setTimeout(resolve, 2500));
   }
-  throw new Error('La preparación tardó demasiado (8 min).');
+  throw new Error('La preparación tardó demasiado. Inténtalo de nuevo.');
+}
+
+function buildSystemSuffix() {
+  const base =
+    'Responde siempre en español, con un tono natural y cercano. Al terminar una tarea, cuenta en pocas líneas qué hiciste y el resultado. No muestres salidas de terminal, bloques de código, rutas del repositorio ni detalles internos del entorno.';
+  if (state.autopush) {
+    return `${base} Al terminar, haz commit de los cambios y súbelos directamente a la rama principal con git push origin HEAD:main (usa master si es la rama principal). No crees ramas nuevas ni Pull Requests.`;
+  }
+  return `${base} Deja los cambios guardados en el espacio de trabajo y espera la siguiente instrucción. Si el usuario pide un Pull Request, publícalo entonces.`;
+}
+
+async function sendText(text) {
+  const previous = state.conversation.execution_status;
+  state.sending = true;
+  state.conversation.execution_status = 'running';
+  renderHeader();
+  updateComposer();
+
+  try {
+    await sendMessage(state.conversation.id, text);
+  } catch (err) {
+    state.conversation.execution_status = previous ?? 'idle';
+    toast(err.message, { type: 'error' });
+    setStatus('error', err.message);
+    state.sending = false;
+    updateComposer();
+    return;
+  }
+
+  startPolling();
+  try {
+    const events = await searchEvents(state.conversation.id);
+    mergeEvents(events?.items);
+    renderEvents();
+  } catch {
+    // El sondeo sigue intentando traer los eventos.
+  } finally {
+    state.sending = false;
+    updateComposer();
+  }
+}
+
+async function runQuickAction(kind) {
+  if (!state.conversation?.id || isBusy()) return;
+  await sendText(kind === 'pr' ? PR_REQUEST : MAIN_REQUEST);
 }
 
 async function sendPrompt() {
   const text = nodes.prompt.value.trim();
-  if (!text || state.sending || state.starting) return;
+  if (!text || isBusy()) return;
   if (!state.key) {
     openConnect('Necesitas tu clave de acceso para empezar.', 1);
     return;
   }
 
-  state.sending = true;
-  updateComposer();
-  nodes.sending.classList.add('visible');
   nodes.prompt.value = '';
   nodes.prompt.style.height = 'auto';
 
-  try {
-    if (!state.conversation?.id) {
-      state.starting = true;
-      state.sending = false;
-      setStatus('running', 'Preparando el entorno…');
-      state.events.clear();
-      nodes.messages.innerHTML = `
-        <div class="msg user"><div class="bubble">${renderMarkdown(text)}</div></div>
-        <div class="status-line"><span class="pill"><span class="spinner"></span>Preparando el entorno…</span></div>`;
-      scrollToBottom();
+  if (state.conversation?.id) {
+    await sendText(text);
+    return;
+  }
 
-      const task = await startConversation({
-        initial_message: { role: 'user', content: [{ type: 'text', text }], run: true },
-        ...(state.repo ? { selected_repository: state.repo } : {}),
-      });
-      const conversationId = task?.app_conversation_id ?? (await waitForConversation(task?.id));
-      state.starting = false;
-      await openConversation(conversationId);
-      startPolling();
-    } else {
-      await sendMessage(state.conversation.id, text);
-      const events = await searchEvents(state.conversation.id);
-      mergeEvents(events?.items);
-      renderEvents();
-      state.conversation.execution_status = 'running';
-      renderHeader();
-      startPolling();
-    }
+  state.starting = true;
+  state.sending = false;
+  state.events.clear();
+  setStatus('running', 'Preparando…');
+  nodes.messages.innerHTML = `<div class="msg user"><div class="bubble">${renderMarkdown(text)}</div></div>`;
+  updateTyping();
+  updateComposer();
+
+  try {
+    const task = await startConversation({
+      initial_message: { role: 'user', content: [{ type: 'text', text }], run: true },
+      ...(state.repo ? { selected_repository: state.repo } : {}),
+      system_message_suffix: buildSystemSuffix(),
+    });
+    const conversationId = task?.app_conversation_id ?? (await waitForConversation(task?.id));
+    state.starting = false;
+    await openConversation(conversationId);
+    startPolling();
   } catch (err) {
     toast(err.message, { type: 'error' });
     setStatus('error', err.message);
+    nodes.messages.innerHTML = '';
+    renderEvents();
   } finally {
     state.starting = false;
     state.sending = false;
@@ -608,6 +636,7 @@ function openConnect(message, step = 1) {
   nodes.error.classList.toggle('visible', Boolean(message));
   nodes.inputKey.value = state.key ?? '';
   nodes.inputBase.value = state.base ?? DEFAULT_BASE;
+  nodes.autoMain.checked = state.autopush;
   nodes.repoSearch.value = '';
   goToStep(step);
 }
@@ -678,6 +707,14 @@ nodes.done.addEventListener('click', () => {
 
 nodes.changeKey.addEventListener('click', () => goToStep(1));
 nodes.repoSearch.addEventListener('input', () => renderRepoOptions(nodes.repoSearch.value));
+nodes.autoMain.addEventListener('change', () => {
+  state.autopush = nodes.autoMain.checked;
+  localStorage.setItem(STORE.autopush, state.autopush ? '1' : '0');
+  renderHeader();
+  updateComposer();
+});
+nodes.actionPR.addEventListener('click', () => runQuickAction('pr'));
+nodes.actionMain.addEventListener('click', () => runQuickAction('main'));
 nodes.modal.querySelectorAll('[data-close]').forEach((button) =>
   button.addEventListener('click', closeConnect),
 );
@@ -707,6 +744,7 @@ nodes.prompt.addEventListener('keydown', (event) => {
 
 /* ------------------------------- boot -------------------------------- */
 applyAccent();
+nodes.autoMain.checked = state.autopush;
 renderHeader();
 renderHistory();
 updateComposer();
