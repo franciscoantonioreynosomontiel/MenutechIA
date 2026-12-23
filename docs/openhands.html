@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MenutechIA · OpenHands</title>
+    <meta name="description" content="Chat directo con OpenHands desde la plataforma" />
+    <link rel="stylesheet" href="assets/styles.css" />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <style>
+      #connect-modal {
+        display: none;
+      }
+      #connect-modal.visible {
+        display: flex;
+      }
+      .account-lock {
+        font-size: 12px;
+        color: var(--text-dim, #9aa0b4);
+      }
+      .status-pill[data-status='running'] {
+        border-color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <div class="brand">
+            <img data-brand-logo alt="" hidden />
+            <span class="brand-mark" data-brand-mark>M</span>
+            <span data-brand-name>MenutechIA</span>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="new-conversation">+ Nueva conversación</button>
+        <div class="sidebar-section-label" style="display: flex; justify-content: space-between; align-items: center">
+          <span>Conversaciones</span>
+          <button class="btn btn-ghost btn-sm" id="refresh-history" type="button" title="Actualizar">↻</button>
+        </div>
+        <div class="conv-list" id="conversation-list"></div>
+        <div class="sidebar-foot">
+          <button class="btn btn-ghost btn-sm" id="connect-open" type="button">Cuenta de OpenHands</button>
+          <div class="user-chip">
+            <div class="avatar" id="account-avatar">·</div>
+            <div style="min-width: 0">
+              <div class="name" id="account-name">Sin conectar</div>
+              <div class="role account-lock" id="account-meta">Pega tu API key</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div class="repo">
+            <span class="badge badge-plain" id="repo-badge">Sin repositorio</span>
+            <span class="badge badge-accent hidden" id="branch-badge"></span>
+            <span class="badge badge-plain" id="run-status">Sin conversación</span>
+          </div>
+          <div class="topbar-actions">
+            <a class="btn btn-sm hidden" id="open-in-openhands" target="_blank" rel="noopener">Abrir en OpenHands</a>
+          </div>
+        </header>
+
+        <div class="chat-scroll" id="chat-scroll">
+          <div class="chat-inner" id="messages"></div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <div class="sending-indicator" id="sending">
+              <span class="spinner"></span>
+              <span id="sending-text">OpenHands está trabajando…</span>
+
+            </div>
+            <form id="composer-form">
+              <div class="composer-box">
+                <label for="prompt" class="hidden">Instrucción</label>
+                <textarea id="prompt" rows="1" placeholder="Pide un cambio a OpenHands…"></textarea>
+                <button class="send" id="send" type="submit" aria-label="Enviar instrucción">➤</button>
+              </div>
+            </form>
+            <div class="composer-meta">
+              <span>Enter para enviar · Shift + Enter para nueva línea</span>
+              <span id="composer-status"></span>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- conexión con OpenHands -->
+    <div class="modal-backdrop" id="connect-modal">
+      <div class="modal">
+        <div class="spread">
+          <h3>Conectar OpenHands</h3>
+          <button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('connect-modal').classList.remove('visible')">Cerrar</button>
+        </div>
+        <p class="modal-sub">
+          Usa tu clave de API de OpenHands Cloud. Se guarda solo en este navegador;
+          no se envía a ningún otro servidor.
+        </p>
+        <form id="connect-form" class="stack">
+          <div class="auth-error" id="connect-error" role="alert"></div>
+          <div class="field">
+            <label for="oh-key">API key de OpenHands</label>
+            <input id="oh-key" type="password" autocomplete="off" placeholder="oh_…" required />
+            <span class="hint">Settings → API Keys en app.all-hands.dev</span>
+          </div>
+          <div class="field">
+            <label for="oh-base">URL del servidor</label>
+            <input id="oh-base" placeholder="https://app.all-hands.dev" />
+            <span class="hint">Cámbiala solo si usas otro servidor compatible.</span>
+          </div>
+          <div class="cols">
+            <div class="field">
+              <label for="oh-repo">Repositorio (opcional)</label>
+              <input id="oh-repo" placeholder="usuario/repositorio" />
+            </div>
+            <div class="field">
+              <label for="oh-branch">Rama (opcional)</label>
+              <input id="oh-branch" placeholder="main" />
+            </div>
+          </div>
+          <div class="row">
+            <button class="btn btn-primary" type="submit">Conectar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <script src="assets/js/env.js"></script>
+    <script type="module" src="assets/js/openhands.js"></script>
+  </body>
+</html>

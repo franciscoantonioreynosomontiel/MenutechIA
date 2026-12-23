@@ -16,6 +16,14 @@ Memoria del repositorio para futuras sesiones.
   `supabase/templates/openhands-task.yml`; el workflow reporta a
   `/functions/v1/api/conversations/:id/events` con `x-runner-token`.
 
+## Modo prueba sin permisos
+
+`docs/openhands.html` + `docs/assets/js/openhands.js` hablan directamente con
+OpenHands Cloud (`/api/v1/app-conversations`, `start-tasks`, `events/search`,
+`send-message`) usando una API key pegada por el usuario en `localStorage`.
+Es la vía para "hacerlo funcionar" antes de RLS y login. No mezclar esta página
+con el flujo con permisos (`chat.html`).
+
 ## Convenciones
 
 - Todo el texto de interfaz y la documentación van en español.

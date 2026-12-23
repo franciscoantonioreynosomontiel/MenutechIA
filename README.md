@@ -15,6 +15,32 @@ recibe Pull Requests que solo el administrador fusiona.
 No hay servidor Node, ni Docker, ni proceso que mantener: solo GitHub Pages y
 Supabase.
 
+## Probar OpenHands ya (sin permisos)
+
+`docs/openhands.html` es un chat que habla **directamente** con la API V1 de
+OpenHands Cloud (`https://app.all-hands.dev`). No usa Supabase, ni login, ni base
+de datos: la clave de API se pega en el navegador y se guarda en `localStorage`.
+
+1. Abre `https://usuario.github.io/MenutechIA/openhands.html`.
+2. Pega tu clave de API de OpenHands (Settings → API Keys).
+3. Opcional: indica `owner/repo` y la rama si quieres que clone un repositorio.
+4. Escribe la instrucción y observa acciones, terminal y respuesta del agente.
+
+Se apoya en estos endpoints (verificados contra el esquema OpenAPI del servidor):
+
+| Uso | Endpoint |
+|---|---|
+| Cuenta | `GET /api/v1/users/me` |
+| Historial | `GET /api/v1/app-conversations/search` |
+| Crear conversación | `POST /api/v1/app-conversations` |
+| Progreso del sandbox | `GET /api/v1/app-conversations/start-tasks?ids=` |
+| Estado de la conversación | `GET /api/v1/app-conversations?ids=` |
+| Mensajes y eventos | `GET /api/v1/conversation/{id}/events/search` |
+| Enviar instrucción | `POST /api/v1/app-conversations/{id}/send-message` |
+
+El servidor de OpenHands permite CORS desde cualquier origen, por lo que la
+llamada se hace desde el navegador sin intermediarios.
+
 ## Estructura
 
 ```
