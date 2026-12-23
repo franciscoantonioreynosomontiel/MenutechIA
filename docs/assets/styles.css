@@ -236,6 +236,9 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 }
 .modal h3 { font-size: 17px; }
 .modal .modal-sub { color: var(--muted); font-size: 13px; margin: 6px 0 20px; line-height: 1.55; }
+.account-line { font-size: 12px; color: var(--muted); margin: -12px 0 18px; }
+.account-line:empty { display: none; }
+.account-line b { font-weight: 600; color: var(--text-dim); }
 
 .gh-row {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px;

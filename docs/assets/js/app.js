@@ -59,6 +59,7 @@ const nodes = {
   repoSearch: document.getElementById('repo-search'),
   repoOptions: document.getElementById('repo-options'),
   done: document.getElementById('connect-done'),
+  accountLine: document.getElementById('account-line'),
 };
 
 const RUNNING = new Set(['running', 'waiting_for_confirmation', 'paused']);
@@ -103,6 +104,28 @@ async function oh(path, { method = 'GET', body } = {}) {
     throw error;
   }
   return data;
+}
+
+// El modelo y el saldo solo sirven para saber qué se está gastando; si el
+// servidor no los expone, la línea se queda vacía.
+async function loadAccountLine() {
+  const [settings, credits] = await Promise.allSettled([
+    oh('/api/v1/settings'),
+    oh('/api/billing/credits'),
+  ]);
+
+  const parts = [];
+  if (settings.status === 'fulfilled') {
+    const profiles = settings.value?.llm_profiles;
+    const active = profiles?.active;
+    const model = active ? profiles?.profiles?.[active]?.model : null;
+    if (model) parts.push(`Modelo <b>${escapeHtml(model)}</b>`);
+  }
+  if (credits.status === 'fulfilled') {
+    const value = credits.value?.credits;
+    parts.push(value === null || value === undefined ? 'Créditos <b>sin datos</b>' : `Créditos <b>${escapeHtml(String(value))}</b>`);
+  }
+  nodes.accountLine.innerHTML = parts.join(' · ');
 }
 
 const usersMe = () => oh('/api/v1/users/me');
@@ -458,7 +481,7 @@ async function loadAccount() {
   if (!state.key) return;
   try {
     state.me = await usersMe();
-    await loadGit();
+    await Promise.all([loadGit(), loadAccountLine()]);
     renderHeader();
     await loadHistory();
   } catch (err) {
@@ -650,6 +673,7 @@ async function connect() {
     nodes.ghLogin.textContent = 'Cargando…';
     nodes.ghNote.textContent = 'Leyendo la integración de GitHub';
     goToStep(2);
+    loadAccountLine();
     await loadGit();
     renderHeader();
     loadHistory().catch(() => {});
