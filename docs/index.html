@@ -30,7 +30,10 @@
       <main class="main">
         <header class="topbar">
           <span class="conv-title" id="conv-title"></span>
-          <span class="pill hidden" id="run-status"></span>
+          <span class="topbar-meta">
+            <span class="pill pill-auto hidden" id="auto-badge" title="Los cambios se publican en la rama principal al terminar">Auto: rama principal</span>
+            <span class="pill hidden" id="run-status"></span>
+          </span>
         </header>
 
         <div class="chat-scroll" id="chat-scroll">
@@ -50,6 +53,10 @@
                 <button class="send" id="send" type="submit" aria-label="Enviar">➤</button>
               </div>
             </form>
+            <div class="quick-actions hidden" id="quick-actions">
+              <button class="btn btn-sm" id="action-pr" type="button">Crear Pull Request</button>
+              <button class="btn btn-sm btn-ghost" id="action-main" type="button">Publicar en main</button>
+            </div>
             <div class="composer-meta">
               <span>Enter para enviar · Shift + Enter para nueva línea</span>
               <span id="composer-status"></span>
@@ -65,7 +72,7 @@
           <h3>Configuración</h3>
           <button class="btn btn-ghost btn-sm" type="button" data-close>Cerrar</button>
         </div>
-        <p class="modal-sub">La clave se guarda solo en este navegador.</p>
+        <p class="modal-sub">Tus datos se guardan solo en este navegador.</p>
         <form id="connect-form" class="stack">
           <div class="auth-error hidden" id="connect-error" role="alert"></div>
 
@@ -104,8 +111,17 @@
             <div class="field" id="repo-field">
               <input id="repo-search" placeholder="Buscar repositorio…" autocomplete="off" />
               <div class="repo-options" id="repo-options"></div>
-              <span class="hint">La rama y el Pull Request se crean automáticamente.</span>
+              <span class="hint">Elige dónde quieres que trabaje el asistente.</span>
             </div>
+
+            <label class="switch-field" for="auto-main">
+              <span class="switch-text">
+                <span class="switch-title">Publicar directo en la rama principal</span>
+                <span class="hint">Si está activo, al terminar sube los cambios a main sin Pull Request. Si está apagado, podrás pedir el Pull Request desde el chat.</span>
+              </span>
+              <input class="switch" id="auto-main" type="checkbox" />
+            </label>
+            <span class="hint">Esta opción se aplica a las conversaciones nuevas.</span>
 
             <div class="row">
               <button class="btn btn-primary" id="connect-done" type="button">Guardar</button>

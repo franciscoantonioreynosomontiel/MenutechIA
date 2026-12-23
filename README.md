@@ -20,11 +20,24 @@ La clave se guarda solo en tu navegador (`localStorage`). No se sube al reposito
 
 ## Qué hace el chat
 
-- Crea la conversación en OpenHands y te muestra el progreso del entorno.
-- Pinta lo que hace el agente: comandos, salidas de terminal, diffs y mensajes.
+- Crea la conversación en OpenHands y te muestra el progreso de forma simple.
+- Conversa contigo: tú pides, el asistente trabaja y responde qué hizo.
+- No muestra terminal, pasos de herramientas, rutas internas ni bloques de código.
 - Mantiene varias conversaciones con historial en la barra lateral.
 - Permite seguir pidiendo cosas en la misma conversación.
-- Enlace directo a la conversación en OpenHands si quieres abrirla allí.
+- Al terminar, puedes pedir el Pull Request o publicar directo en la rama principal.
+
+## Publicar los cambios
+
+En **Configuración** hay un interruptor: **Publicar directo en la rama principal**.
+
+- **Apagado** (por defecto): el asistente deja los cambios guardados. Cuando
+  quieras, pulsa **Crear Pull Request** en el chat.
+- **Encendido**: al terminar, el asistente hace commit y sube los cambios a
+  `main` (o `master`) sin crear Pull Request.
+
+El interruptor se aplica a las conversaciones nuevas. También puedes usar el
+botón **Publicar en main** al final de cualquier conversación.
 
 ## Requisitos
 
@@ -60,7 +73,7 @@ dominio propio desde esa misma pantalla.
 | Cuenta de GitHub | `GET /api/v1/users/git-info` |
 | Repositorios | `GET /api/v1/git/repositories/search?provider=github` |
 | Historial | `GET /api/v1/app-conversations/search` |
-| Crear conversación | `POST /api/v1/app-conversations` |
+| Crear conversación | `POST /api/v1/app-conversations` (incluye `system_message_suffix`) |
 | Progreso del entorno | `GET /api/v1/app-conversations/start-tasks?ids=` |
 | Estado | `GET /api/v1/app-conversations?ids=` |
 | Eventos | `GET /api/v1/conversation/{id}/events/search` |
