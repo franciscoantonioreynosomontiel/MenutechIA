@@ -23,9 +23,10 @@ update public.mt_profiles set role = 'dev'        where email in ('DEV1@EJEMPLO.
 --    La clave real NO va aquí: se guarda en Vault desde Configuración
 --    (superadmin) o con vault.create_secret.
 insert into public.mt_openhands_accounts
-  (label, owner_id, vault_secret_name, base_url)
+  (label, slug, owner_id, vault_secret_name, base_url)
 select
   'Principal',
+  'principal',
   p.id,
   'OH_KEY_OWNER',
   'https://app.all-hands.dev'
@@ -34,12 +35,14 @@ where p.email = 'TU_CORREO@EJEMPLO.COM'
 on conflict (vault_secret_name) do update
   set owner_id = excluded.owner_id,
       label = excluded.label,
+      slug = excluded.slug,
       base_url = excluded.base_url;
 
 insert into public.mt_openhands_accounts
-  (label, owner_id, vault_secret_name, base_url)
+  (label, slug, owner_id, vault_secret_name, base_url)
 select
   'Dev 1',
+  'dev1',
   p.id,
   'OH_KEY_DEV1',
   'https://app.all-hands.dev'
@@ -48,12 +51,14 @@ where p.email = 'DEV1@EJEMPLO.COM'
 on conflict (vault_secret_name) do update
   set owner_id = excluded.owner_id,
       label = excluded.label,
+      slug = excluded.slug,
       base_url = excluded.base_url;
 
 insert into public.mt_openhands_accounts
-  (label, owner_id, vault_secret_name, base_url)
+  (label, slug, owner_id, vault_secret_name, base_url)
 select
   'Dev 2',
+  'dev2',
   p.id,
   'OH_KEY_DEV2',
   'https://app.all-hands.dev'
@@ -62,10 +67,11 @@ where p.email = 'DEV2@EJEMPLO.COM'
 on conflict (vault_secret_name) do update
   set owner_id = excluded.owner_id,
       label = excluded.label,
+      slug = excluded.slug,
       base_url = excluded.base_url;
 
 -- 4. Comprobar el resultado.
-select a.label, a.vault_secret_name, p.email, p.role
+select a.label, a.slug, a.vault_secret_name, p.email, p.role
 from public.mt_openhands_accounts a
 join public.mt_profiles p on p.id = a.owner_id
 order by a.created_at;
