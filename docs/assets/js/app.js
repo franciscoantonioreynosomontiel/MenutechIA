@@ -210,60 +210,89 @@ function renderHeader() {
   setStatus(conversation?.execution_status ?? null, conversation ? undefined : '');
 }
 
-function eventNode(event) {
+function messageNode(event) {
+  const role = event.llm_message?.role ?? event.source;
+  const agent = role !== 'user';
+  const text =
+    textFromContent(event.llm_message?.content) || textFromContent(event.extended_content);
+  if (!text.trim()) return null;
+  return el(`
+    <div class="msg ${agent ? 'agent' : 'user'}" data-event="${event.id}">
+      ${agent ? '<div class="who">Asistente</div>' : ''}
+      <div class="bubble">${renderMarkdown(text)}</div>
+    </div>
+  `);
+}
+
+const firstLine = (text, max = 96) => {
+  const line = String(text ?? '')
+    .split('\n')
+    .map((item) => item.trim())
+    .find(Boolean) ?? '';
+  return line.length > max ? `${line.slice(0, max)}…` : line;
+};
+
+function describeAction(action) {
+  if (!action) return '';
+  if (typeof action === 'string') return action;
+  if (typeof action.command === 'string') return firstLine(action.command);
+  if (typeof action.path === 'string') return firstLine(action.path);
+  if (Array.isArray(action.commands)) return firstLine(action.commands.join(' · '));
+  const keys = Object.keys(action).filter((key) => !['thought', 'kind'].includes(key));
+  if (!keys.length) return '';
+  return firstLine(JSON.stringify(Object.fromEntries(keys.map((k) => [k, action[k]]))));
+}
+
+function describeObservation(observation = {}) {
+  const raw =
+    textFromContent(observation.content) ||
+    observation.stdout ||
+    observation.output ||
+    observation.text ||
+    '';
+  return firstLine(raw, 110);
+}
+
+function stepRow(event) {
   const kind = event.kind ?? event.type;
-
-  if (kind === 'MessageEvent') {
-    const role = event.llm_message?.role ?? event.source;
-    const agent = role !== 'user';
-    const text = textFromContent(event.llm_message?.content) || textFromContent(event.extended_content);
-    if (!text.trim()) return null;
-    return el(`
-      <div class="msg ${agent ? 'agent' : 'user'}" data-event="${event.id}">
-        ${agent ? '<div class="who">Asistente</div>' : ''}
-        <div class="bubble">${renderMarkdown(text)}</div>
-      </div>
-    `);
-  }
-
   if (kind === 'ActionEvent') {
-    const thought = textFromContent(event.thought) || textFromContent(event.action?.thought);
-    const args = event.action ? JSON.stringify(event.action, null, 2) : '';
-    return el(`
-      <details class="event" open>
-        <summary><span class="tag">${escapeHtml(event.tool_name ?? 'acción')}</span><span>Acción del agente</span></summary>
-        ${thought ? `<p>${renderMarkdown(thought)}</p>` : ''}
-        <pre>${escapeHtml(args.slice(0, 4000))}</pre>
-      </details>
-    `);
+    const text = describeAction(event.action);
+    const tool = event.tool_name ?? 'paso';
+    return { tool, text: text || 'trabajando…', error: false };
   }
-
   if (kind === 'ObservationEvent') {
     const observation = event.observation ?? {};
-    const output =
-      textFromContent(observation.content) ||
-      observation.stdout ||
-      observation.output ||
-      JSON.stringify(observation, null, 2);
     const failed = observation.exit_code !== undefined && observation.exit_code !== 0;
-    const hasOutput = String(output).trim().length > 0;
-    return el(`
-      <details class="event ${failed ? 'is-error' : ''}" ${hasOutput || failed ? 'open' : ''}>
-        <summary><span class="tag">${escapeHtml(event.tool_name ?? 'resultado')}</span><span>Resultado${failed ? ' (error)' : ''}</span></summary>
-        <pre>${escapeHtml(String(output).slice(0, 6000))}</pre>
-      </details>
-    `);
+    const text = describeObservation(observation);
+    if (!text && !failed) return null;
+    return {
+      tool: event.tool_name ?? 'resultado',
+      text: text || `terminó con código ${observation.exit_code}`,
+      error: failed,
+    };
   }
-
-  if (kind === 'ErrorEvent' || event.error) {
-    return el(
-      `<div class="status-line"><span class="pill error">${escapeHtml(
-        event.detail ?? event.error ?? 'Error',
-      )}</span></div>`,
-    );
-  }
-
   return null;
+}
+
+function stepsBlock(events) {
+  const rows = events.map(stepRow).filter(Boolean);
+  if (!rows.length) return null;
+  const label = rows.length === 1 ? '1 paso' : `${rows.length} pasos`;
+  const body = rows
+    .map(
+      (row) => `
+        <div class="step ${row.error ? 'is-error' : ''}">
+          <span class="step-tool">${escapeHtml(row.tool)}</span>
+          <span class="step-text">${escapeHtml(row.text)}</span>
+        </div>`,
+    )
+    .join('');
+  return el(`
+    <details class="steps">
+      <summary><span class="steps-label">${label}</span><span class="steps-hint">ver detalle</span></summary>
+      <div class="steps-body">${body}</div>
+    </details>
+  `);
 }
 
 function renderEvents() {
@@ -271,14 +300,46 @@ function renderEvents() {
   const events = [...state.events.values()].sort((a, b) =>
     String(a.timestamp ?? '').localeCompare(String(b.timestamp ?? '')),
   );
+
   let rendered = 0;
-  for (const event of events) {
-    const node = eventNode(event);
-    if (node) {
-      nodes.messages.append(node);
+  let pending = [];
+  const flush = () => {
+    if (!pending.length) return;
+    const block = stepsBlock(pending);
+    pending = [];
+    if (block) {
+      nodes.messages.append(block);
       rendered += 1;
     }
+  };
+
+  for (const event of events) {
+    const kind = event.kind ?? event.type;
+    if (kind === 'MessageEvent') {
+      flush();
+      const node = messageNode(event);
+      if (node) {
+        nodes.messages.append(node);
+        rendered += 1;
+      }
+      continue;
+    }
+    if (kind === 'ErrorEvent' || event.error) {
+      flush();
+      nodes.messages.append(
+        el(
+          `<div class="status-line"><span class="pill is-error">${escapeHtml(
+            event.detail ?? event.error ?? 'Error',
+          )}</span></div>`,
+        ),
+      );
+      rendered += 1;
+      continue;
+    }
+    pending.push(event);
   }
+  flush();
+
   if (!rendered) {
     nodes.messages.innerHTML = `
       <section class="welcome">
