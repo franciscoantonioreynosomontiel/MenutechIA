@@ -3,38 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Chat</title>
-    <meta name="description" content="Chat con el agente para trabajar sobre tu repositorio" />
+    <title>Chat · MenutechIA</title>
+    <meta name="description" content="Chat con el agente para resolver problemas del proyecto" />
     <meta name="theme-color" content="#faf7f2" />
     <link rel="stylesheet" href="assets/styles.css" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
   </head>
-  <body>
-    <div class="auth-gate" id="auth-gate">
-      <div class="auth-card">
-        <div class="auth-brand">MenutechIA</div>
-        <h1>Entra a tu entorno</h1>
-        <p class="muted small">Usa el usuario que te dio el administrador.</p>
-        <form id="login-form" class="stack">
-          <div class="field">
-            <label for="login-email">Correo</label>
-            <input id="login-email" type="email" autocomplete="username" required />
-          </div>
-          <div class="field">
-            <label for="login-password">Contraseña</label>
-            <input id="login-password" type="password" autocomplete="current-password" required />
-          </div>
-          <div class="auth-error hidden" id="login-error" role="alert"></div>
-          <button class="btn btn-primary" id="login-submit" type="submit">Entrar</button>
-        </form>
-        <p class="hint">Si no tienes cuenta, pídesela al superadmin.</p>
-      </div>
-    </div>
-
+  <body class="page-chat">
     <div class="app">
       <aside class="sidebar">
         <div class="account-box hidden" id="account-box">
-          <label for="account-select">Cuenta de OpenHands</label>
+          <label for="account-select">Cuenta</label>
           <select id="account-select"></select>
         </div>
         <button class="btn btn-primary" id="new-conversation" type="button">Nueva conversación</button>
@@ -48,16 +27,22 @@
             <div class="user-email" id="user-email"></div>
             <div class="user-role" id="user-role"></div>
           </div>
-          <button class="btn btn-ghost btn-sm" id="settings-open" type="button" style="justify-content: flex-start">Configuración</button>
+          <div class="row sidebar-actions">
+            <a class="btn btn-ghost btn-sm hidden" id="config-link" href="configuracion.html">Configuración</a>
+            <button class="btn btn-ghost btn-sm" id="logout" type="button">Salir</button>
+          </div>
         </div>
       </aside>
 
       <main class="main">
         <header class="topbar">
-          <span class="conv-title" id="conv-title"></span>
+          <div class="topbar-left">
+            <span class="conv-title" id="conv-title"></span>
+            <span class="pill pill-account hidden" id="account-pill"></span>
+          </div>
           <span class="topbar-meta">
             <span class="pill pill-readonly hidden" id="readonly-badge">Solo lectura</span>
-            <span class="pill pill-auto hidden" id="auto-badge" title="Los cambios se publican en la rama principal al terminar">Auto: rama principal</span>
+            <span class="pill pill-auto hidden" id="auto-badge" title="Los cambios se publican en la rama principal al terminar">Auto: main</span>
             <span class="pill hidden" id="run-status"></span>
           </span>
         </header>
@@ -95,71 +80,8 @@
       </main>
     </div>
 
-    <div class="modal-backdrop hidden" id="settings-modal">
-      <div class="modal">
-        <div class="spread">
-          <h3>Configuración</h3>
-          <button class="btn btn-ghost btn-sm" type="button" data-close>Cerrar</button>
-        </div>
-        <p class="modal-sub">Sesión: <strong id="settings-email"></strong> · <span id="settings-role"></span></p>
-
-        <div class="settings-section">
-          <div class="gh-row">
-            <div style="min-width: 0">
-              <div class="gh-name" id="settings-account">Sin cuenta</div>
-              <div class="gh-note" id="settings-account-note">Sin cuenta de OpenHands asignada</div>
-            </div>
-            <a class="btn btn-sm hidden" id="settings-github" href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">Abrir ajustes</a>
-          </div>
-        </div>
-
-        <section id="repo-settings" class="stack settings-section">
-          <div class="field">
-            <label for="repo-search">Repositorio de trabajo</label>
-            <input id="repo-search" placeholder="Buscar repositorio…" autocomplete="off" />
-            <div class="repo-options" id="repo-options"></div>
-            <span class="hint">Elige dónde quieres que trabaje el asistente.</span>
-          </div>
-
-          <label class="switch-field" for="auto-main">
-            <span class="switch-text">
-              <span class="switch-title">Publicar directo en la rama principal</span>
-              <span class="hint">Si está activo, al terminar sube los cambios a main sin Pull Request. Si está apagado, podrás pedir el Pull Request desde el chat.</span>
-            </span>
-            <input class="switch" id="auto-main" type="checkbox" />
-          </label>
-          <span class="hint">Se aplica a las conversaciones nuevas de esta cuenta.</span>
-        </section>
-
-        <section id="readonly-settings" class="settings-section hidden">
-          <p class="small muted">
-            Tu rol es de solo lectura. Puedes ver la actividad de los devs,
-            pero no actuar en sus cuentas ni ver sus claves.
-          </p>
-        </section>
-
-        <section id="superadmin-settings" class="stack settings-section hidden">
-          <div>
-            <h4>Claves de OpenHands</h4>
-            <p class="hint">Se guardan cifradas en Supabase Vault. Los devs nunca reciben las claves de otras cuentas.</p>
-            <div class="key-list" id="key-list"></div>
-          </div>
-          <div>
-            <h4>Usuarios y roles</h4>
-            <p class="hint">Los usuarios se crean en Supabase Authentication. Aquí asignas su rol.</p>
-            <div class="user-list" id="user-list"></div>
-          </div>
-        </section>
-
-        <div class="row" style="justify-content: space-between; margin-top: 20px">
-          <button class="btn btn-ghost" id="logout" type="button">Cerrar sesión</button>
-          <button class="btn btn-primary" id="settings-done" type="button">Listo</button>
-        </div>
-      </div>
-    </div>
-
     <script src="assets/js/config.js"></script>
     <script src="assets/js/vendor/supabase.js"></script>
-    <script type="module" src="assets/js/app.js"></script>
+    <script type="module" src="assets/js/chat.js"></script>
   </body>
 </html>

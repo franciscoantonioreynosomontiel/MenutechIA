@@ -6,3 +6,6 @@ data/
 *.log
 .DS_Store
 coverage/
+
+# Datos locales con correos personales
+supabase/bootstrap.local.sql

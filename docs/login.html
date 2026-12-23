@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Entrar · MenutechIA</title>
+    <meta name="description" content="Acceso a MenutechIA" />
+    <meta name="theme-color" content="#faf7f2" />
+    <link rel="stylesheet" href="assets/styles.css" />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="auth-page">
+    <main class="page-center">
+      <section class="auth-card">
+        <div class="auth-brand">MenutechIA</div>
+        <h1>Entra a tu entorno</h1>
+        <p class="muted small">Usa el usuario que te dio el superadmin.</p>
+
+        <form id="login-form" class="stack">
+          <div class="field">
+            <label for="login-email">Correo</label>
+            <input id="login-email" type="email" autocomplete="username" required autofocus />
+          </div>
+          <div class="field">
+            <label for="login-password">Contraseña</label>
+            <input id="login-password" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="auth-error hidden" id="login-error" role="alert"></div>
+          <button class="btn btn-primary" id="login-submit" type="submit">Entrar</button>
+        </form>
+
+        <p class="hint">
+          Si no tienes cuenta, pídesela al superadmin. Si acabas de crearla,
+          confirma el correo antes de entrar.
+        </p>
+      </section>
+    </main>
+
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/vendor/supabase.js"></script>
+    <script type="module" src="assets/js/login.js"></script>
+  </body>
+</html>
