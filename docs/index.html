@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MenutechIA · Acceso</title>
+    <meta name="description" content="Plataforma privada de desarrollo con OpenHands" />
+    <link rel="stylesheet" href="assets/styles.css" />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="auth-page">
+    <main class="auth-card">
+      <div class="brand">
+        <img data-brand-logo alt="" hidden />
+        <span class="brand-mark" data-brand-mark>M</span>
+        <span data-brand-name>MenutechIA</span>
+      </div>
+      <h1>Acceso privado</h1>
+      <p class="sub">Inicia sesión con la cuenta que te asignó el administrador.</p>
+
+      <form class="auth-form" id="login-form" novalidate>
+        <div class="auth-error" id="login-error" role="alert"></div>
+        <div class="field">
+          <label for="email">Correo electrónico</label>
+          <input id="email" name="email" type="email" autocomplete="username" placeholder="tu@empresa.com" required />
+        </div>
+        <div class="field">
+          <label for="password">Contraseña</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required />
+        </div>
+        <button class="btn btn-primary" type="submit" id="login-submit">Entrar</button>
+      </form>
+
+      <details class="auth-foot" id="advanced">
+        <summary>Conexión con Supabase</summary>
+        <div class="field" style="margin-top: 12px; text-align: left">
+          <label for="api-base">Proyecto Supabase</label>
+          <input id="api-base" readonly placeholder="Configura docs/assets/js/env.js" />
+          <span class="hint">La URL y la anon key se definen en <code>assets/js/env.js</code>.</span>
+        </div>
+      </details>
+      <p class="auth-foot" id="provider-note"></p>
+    </main>
+
+    <script src="assets/js/env.js"></script>
+    <script type="module" src="assets/js/login.js"></script>
+  </body>
+</html>
