@@ -172,7 +172,7 @@ function friendlyError(error, fallback = 'Ocurrió un error.') {
     return 'No tienes permiso para esta acción.';
   }
   if (/agent error|internal server error|bad gateway|service unavailable/i.test(message)) {
-    return 'OpenHands no pudo completar la tarea. Revisa la cuenta e inténtalo de nuevo.';
+    return 'OpenHands no pudo completar la tarea. Revisa el crédito de la cuenta y la conexión de GitHub.';
   }
   if (/relation .* does not exist|Could not find the table|schema cache/i.test(message)) {
     return 'Falta ejecutar la migración de Supabase: supabase/migrations/001_menutech_multiuser.sql.';
@@ -900,7 +900,7 @@ function friendlyAgentError(event) {
   if (/api key|unauthorized|401/i.test(detail)) {
     return 'La clave de OpenHands no es válida o ha caducado.';
   }
-  return 'El agente no pudo completar la tarea. Revisa la cuenta de OpenHands e inténtalo de nuevo.';
+  return 'El agente no pudo completar la tarea. Revisa el crédito de OpenHands y la conexión de GitHub, y vuelve a intentarlo.';
 }
 
 function renderEvents() {
