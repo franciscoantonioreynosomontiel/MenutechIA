@@ -8,14 +8,35 @@
     <meta name="theme-color" content="#faf7f2" />
     <link rel="stylesheet" href="assets/styles.css" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
-    <style>
-      #connect-modal { display: none; }
-      #connect-modal.visible { display: grid; }
-    </style>
   </head>
   <body>
+    <div class="auth-gate" id="auth-gate">
+      <div class="auth-card">
+        <div class="auth-brand">MenutechIA</div>
+        <h1>Entra a tu entorno</h1>
+        <p class="muted small">Usa el usuario que te dio el administrador.</p>
+        <form id="login-form" class="stack">
+          <div class="field">
+            <label for="login-email">Correo</label>
+            <input id="login-email" type="email" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label for="login-password">Contraseña</label>
+            <input id="login-password" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="auth-error hidden" id="login-error" role="alert"></div>
+          <button class="btn btn-primary" id="login-submit" type="submit">Entrar</button>
+        </form>
+        <p class="hint">Si no tienes cuenta, pídesela al superadmin.</p>
+      </div>
+    </div>
+
     <div class="app">
       <aside class="sidebar">
+        <div class="account-box hidden" id="account-box">
+          <label for="account-select">Cuenta de OpenHands</label>
+          <select id="account-select"></select>
+        </div>
         <button class="btn btn-primary" id="new-conversation" type="button">Nueva conversación</button>
         <div class="sidebar-section-label">
           <span>Conversaciones</span>
@@ -23,7 +44,11 @@
         </div>
         <div class="conv-list" id="conversation-list"></div>
         <div class="sidebar-foot">
-          <button class="btn btn-ghost btn-sm" id="connect-open" type="button" style="justify-content: flex-start">Configuración</button>
+          <div class="user-chip">
+            <div class="user-email" id="user-email"></div>
+            <div class="user-role" id="user-role"></div>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="settings-open" type="button" style="justify-content: flex-start">Configuración</button>
         </div>
       </aside>
 
@@ -31,6 +56,7 @@
         <header class="topbar">
           <span class="conv-title" id="conv-title"></span>
           <span class="topbar-meta">
+            <span class="pill pill-readonly hidden" id="readonly-badge">Solo lectura</span>
             <span class="pill pill-auto hidden" id="auto-badge" title="Los cambios se publican en la rama principal al terminar">Auto: rama principal</span>
             <span class="pill hidden" id="run-status"></span>
           </span>
@@ -41,7 +67,10 @@
         </div>
 
         <div class="composer-wrap">
-          <div class="composer">
+          <div class="readonly-bar hidden" id="readonly-bar">
+            Solo lectura: estás viendo la actividad de este dev.
+          </div>
+          <div class="composer" id="composer">
             <div class="sending-indicator" id="sending">
               <span class="spinner"></span>
               <span>Trabajando…</span>
@@ -66,72 +95,71 @@
       </main>
     </div>
 
-    <div class="modal-backdrop" id="connect-modal">
+    <div class="modal-backdrop hidden" id="settings-modal">
       <div class="modal">
         <div class="spread">
           <h3>Configuración</h3>
           <button class="btn btn-ghost btn-sm" type="button" data-close>Cerrar</button>
         </div>
-        <p class="modal-sub">Tus datos se guardan solo en este navegador.</p>
-        <form id="connect-form" class="stack">
-          <div class="auth-error hidden" id="connect-error" role="alert"></div>
+        <p class="modal-sub">Sesión: <strong id="settings-email"></strong> · <span id="settings-role"></span></p>
 
+        <div class="settings-section">
+          <div class="gh-row">
+            <div style="min-width: 0">
+              <div class="gh-name" id="settings-account">Sin cuenta</div>
+              <div class="gh-note" id="settings-account-note">Sin cuenta de OpenHands asignada</div>
+            </div>
+            <a class="btn btn-sm hidden" id="settings-github" href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">Abrir ajustes</a>
+          </div>
+        </div>
+
+        <section id="repo-settings" class="stack settings-section">
           <div class="field">
-            <div class="spread">
-              <label for="oh-key">1 · Clave de acceso</label>
-              <button class="btn btn-ghost btn-sm hidden" id="change-key" type="button">Cambiar</button>
-            </div>
-            <input id="oh-key" type="password" autocomplete="off" placeholder="Pega aquí tu clave" required />
+            <label for="repo-search">Repositorio de trabajo</label>
+            <input id="repo-search" placeholder="Buscar repositorio…" autocomplete="off" />
+            <div class="repo-options" id="repo-options"></div>
+            <span class="hint">Elige dónde quieres que trabaje el asistente.</span>
           </div>
 
-          <details id="advanced">
-            <summary class="small muted" style="cursor: pointer">Opciones avanzadas</summary>
-            <div class="field" style="margin-top: 10px">
-              <label for="oh-base">Servidor</label>
-              <input id="oh-base" placeholder="https://app.all-hands.dev" />
-            </div>
-          </details>
+          <label class="switch-field" for="auto-main">
+            <span class="switch-text">
+              <span class="switch-title">Publicar directo en la rama principal</span>
+              <span class="hint">Si está activo, al terminar sube los cambios a main sin Pull Request. Si está apagado, podrás pedir el Pull Request desde el chat.</span>
+            </span>
+            <input class="switch" id="auto-main" type="checkbox" />
+          </label>
+          <span class="hint">Se aplica a las conversaciones nuevas de esta cuenta.</span>
+        </section>
 
-          <div class="row">
-            <button class="btn btn-primary" id="connect-submit" type="submit">Continuar</button>
+        <section id="readonly-settings" class="settings-section hidden">
+          <p class="small muted">
+            Tu rol es de solo lectura. Puedes ver la actividad de los devs,
+            pero no actuar en sus cuentas ni ver sus claves.
+          </p>
+        </section>
+
+        <section id="superadmin-settings" class="stack settings-section hidden">
+          <div>
+            <h4>Claves de OpenHands</h4>
+            <p class="hint">Se guardan cifradas en Supabase Vault. Los devs nunca reciben las claves de otras cuentas.</p>
+            <div class="key-list" id="key-list"></div>
           </div>
+          <div>
+            <h4>Usuarios y roles</h4>
+            <p class="hint">Los usuarios se crean en Supabase Authentication. Aquí asignas su rol.</p>
+            <div class="user-list" id="user-list"></div>
+          </div>
+        </section>
 
-          <section id="repo-step" class="stack hidden">
-            <div class="field">
-              <label>2 · Repositorio de trabajo</label>
-              <div class="gh-row" id="gh-row">
-                <div style="min-width: 0">
-                  <div class="gh-name" id="gh-login">Cargando…</div>
-                  <div class="gh-note" id="gh-note">Buscando repositorios disponibles</div>
-                </div>
-                <a class="btn btn-sm hidden" id="gh-connect" href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">Abrir ajustes</a>
-              </div>
-            </div>
-
-            <div class="field" id="repo-field">
-              <input id="repo-search" placeholder="Buscar repositorio…" autocomplete="off" />
-              <div class="repo-options" id="repo-options"></div>
-              <span class="hint">Elige dónde quieres que trabaje el asistente.</span>
-            </div>
-
-            <label class="switch-field" for="auto-main">
-              <span class="switch-text">
-                <span class="switch-title">Publicar directo en la rama principal</span>
-                <span class="hint">Si está activo, al terminar sube los cambios a main sin Pull Request. Si está apagado, podrás pedir el Pull Request desde el chat.</span>
-              </span>
-              <input class="switch" id="auto-main" type="checkbox" />
-            </label>
-            <span class="hint">Esta opción se aplica a las conversaciones nuevas.</span>
-
-            <div class="row">
-              <button class="btn btn-primary" id="connect-done" type="button">Guardar</button>
-            </div>
-          </section>
-        </form>
+        <div class="row" style="justify-content: space-between; margin-top: 20px">
+          <button class="btn btn-ghost" id="logout" type="button">Cerrar sesión</button>
+          <button class="btn btn-primary" id="settings-done" type="button">Listo</button>
+        </div>
       </div>
     </div>
 
     <script src="assets/js/config.js"></script>
+    <script src="assets/js/vendor/supabase.js"></script>
     <script type="module" src="assets/js/app.js"></script>
   </body>
 </html>
