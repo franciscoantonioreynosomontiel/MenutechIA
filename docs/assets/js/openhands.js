@@ -1,39 +1,34 @@
 // MenutechIA · cliente directo de OpenHands Cloud (modo prueba, sin permisos)
 //
-// Habla con la API V1 de OpenHands (por defecto https://app.all-hands.dev)
-// usando la clave de API que el usuario pega en el navegador. No hay Supabase,
-// ni login, ni base de datos: todo vive en localStorage.
+// Habla con la API V1 de OpenHands (por defecto https://app.all-hands.dev).
+// El usuario pega su clave en el navegador y elige cuenta de GitHub y
+// repositorio; la rama y el Pull Request los crea OpenHands.
 
 import { el, escapeHtml, relativeTime, toast } from './util.js';
 import { applyBranding } from './runtime.js';
 
-const DEFAULTS = {
-  base: 'https://app.all-hands.dev',
-  key: '',
-  repo: '',
-  branch: '',
-};
+const DEFAULT_BASE = 'https://app.all-hands.dev';
+const GITHUB_SETTINGS_URL = 'https://app.all-hands.dev/settings';
 
 const STORE = {
   base: 'menutech.oh.base',
   key: 'menutech.oh.key',
   repo: 'menutech.oh.repo',
-  branch: 'menutech.oh.branch',
 };
 
 const state = {
-  base: localStorage.getItem(STORE.base) || DEFAULTS.base,
-  key: localStorage.getItem(STORE.key) || DEFAULTS.key,
-  repo: localStorage.getItem(STORE.repo) || DEFAULTS.repo,
-  branch: localStorage.getItem(STORE.branch) || DEFAULTS.branch,
+  base: localStorage.getItem(STORE.base) || DEFAULT_BASE,
+  key: localStorage.getItem(STORE.key) || '',
+  repo: localStorage.getItem(STORE.repo) || '',
   me: null,
-  view: null,
+  git: null,
+  repos: [],
+  conversation: null,
+  events: new Map(),
+  history: [],
   starting: false,
   sending: false,
   polling: null,
-  events: new Map(),
-  conversation: null,
-  history: [],
 };
 
 const nodes = {
@@ -41,12 +36,12 @@ const nodes = {
   scroll: document.getElementById('chat-scroll'),
   list: document.getElementById('conversation-list'),
   status: document.getElementById('run-status'),
-  repo: document.getElementById('repo-badge'),
-  branch: document.getElementById('branch-badge'),
+  repoBadge: document.getElementById('repo-badge'),
+  ghBadge: document.getElementById('gh-badge'),
   openLink: document.getElementById('open-in-openhands'),
   prompt: document.getElementById('prompt'),
   send: document.getElementById('send'),
-  form: document.getElementById('composer-form'),
+  composerForm: document.getElementById('composer-form'),
   sending: document.getElementById('sending'),
   sendingText: document.getElementById('sending-text'),
   composerStatus: document.getElementById('composer-status'),
@@ -54,12 +49,23 @@ const nodes = {
   accountMeta: document.getElementById('account-meta'),
   accountAvatar: document.getElementById('account-avatar'),
   modal: document.getElementById('connect-modal'),
-  modalError: document.getElementById('connect-error'),
+  error: document.getElementById('connect-error'),
   inputKey: document.getElementById('oh-key'),
   inputBase: document.getElementById('oh-base'),
-  inputRepo: document.getElementById('oh-repo'),
-  inputBranch: document.getElementById('oh-branch'),
   connectForm: document.getElementById('connect-form'),
+  submit: document.getElementById('connect-submit'),
+  changeKey: document.getElementById('change-key'),
+  hint: document.getElementById('connect-hint'),
+  step: document.getElementById('repo-step'),
+  ghRow: document.getElementById('gh-row'),
+  ghLogin: document.getElementById('gh-login'),
+  ghNote: document.getElementById('gh-note'),
+  ghAvatar: document.getElementById('gh-avatar'),
+  ghConnect: document.getElementById('gh-connect'),
+  repoField: document.getElementById('repo-field'),
+  repoSearch: document.getElementById('repo-search'),
+  repoOptions: document.getElementById('repo-options'),
+  done: document.getElementById('connect-done'),
 };
 
 const RUNNING = new Set(['running', 'waiting_for_confirmation', 'paused']);
@@ -67,12 +73,12 @@ const START_LABELS = {
   WORKING: 'Preparando el sandbox…',
   WAITING_FOR_SANDBOX: 'Esperando un sandbox libre…',
   PREPARING_REPOSITORY: 'Clonando el repositorio…',
-  RUNNING_SETUP_SCRIPT: 'Ejecutando el script de configuración…',
-  SETTING_UP_GIT_HOOKS: 'Configurando hooks de git…',
+  RUNNING_SETUP_SCRIPT: 'Ejecutando la configuración del proyecto…',
+  SETTING_UP_GIT_HOOKS: 'Preparando git…',
   SETTING_UP_SKILLS: 'Cargando skills…',
-  STARTING_CONVERSATION: 'Arrancando la conversación…',
+  STARTING_CONVERSATION: 'Iniciando conversación…',
   READY: 'Conversación lista',
-  ERROR: 'Error al crear la conversación',
+  ERROR: 'No se pudo crear la conversación',
 };
 
 /* ------------------------------- API --------------------------------- */
@@ -98,9 +104,7 @@ async function oh(path, { method = 'GET', body } = {}) {
     const detail = data?.detail ?? data?.message ?? data?.error ?? response.statusText;
     const message = typeof detail === 'string' ? detail : JSON.stringify(detail);
     const error = new Error(
-      response.status === 401
-        ? 'Clave de API no válida o caducada.'
-        : `${response.status}: ${message}`,
+      response.status === 401 ? 'La clave de API no es válida o ha caducado.' : message,
     );
     error.status = response.status;
     throw error;
@@ -109,9 +113,11 @@ async function oh(path, { method = 'GET', body } = {}) {
 }
 
 const usersMe = () => oh('/api/v1/users/me');
+const gitInfo = () => oh('/api/v1/users/git-info');
+const gitRepositories = () =>
+  oh('/api/v1/git/repositories/search?provider=github&limit=100');
 const searchConversations = () => oh('/api/v1/app-conversations/search?limit=20');
-const startConversation = (body) =>
-  oh('/api/v1/app-conversations', { method: 'POST', body });
+const startConversation = (body) => oh('/api/v1/app-conversations', { method: 'POST', body });
 const startTask = (id) => oh(`/api/v1/app-conversations/start-tasks?ids=${id}`);
 const getConversation = (id) => oh(`/api/v1/app-conversations?ids=${id}`);
 const searchEvents = (id) => oh(`/api/v1/conversation/${id}/events/search?limit=100`);
@@ -133,13 +139,10 @@ function textFromContent(content) {
 
 function renderMarkdown(raw) {
   let text = escapeHtml(String(raw ?? ''));
-  text = text.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    return `<pre class="code"><code>${code}</code></pre>`;
-  });
+  text = text.replace(/```(\w*)\n([\s\S]*?)```/g, (_, _lang, code) => `<pre class="code"><code>${code}</code></pre>`);
   text = text.replace(/`([^`\n]+)`/g, '<code>$1</code>');
   text = text.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
-  text = text.replace(/\n/g, '<br />');
-  return text;
+  return text.replace(/\n/g, '<br />');
 }
 
 function statusLabel(status) {
@@ -161,7 +164,6 @@ function scrollToBottom() {
 }
 
 function setStatus(status, detail) {
-  if (!nodes.status) return;
   nodes.status.textContent = status ? statusLabel(status) : 'Sin conversación';
   nodes.status.dataset.status = status ?? '';
   nodes.composerStatus.textContent = detail ?? (status ? statusLabel(status) : '');
@@ -199,20 +201,27 @@ function renderHistory() {
         )} · ${escapeHtml(relativeTime(item.updated_at ?? item.created_at))}</span>
       </button>
     `);
-    node.addEventListener('click', () => openConversation(item.id).catch((err) => toast(err.message, { type: 'error' })));
+    node.addEventListener('click', () =>
+      openConversation(item.id).catch((err) => toast(err.message, { type: 'error' })),
+    );
     nodes.list.append(node);
   }
 }
 
 function renderHeader() {
   const conversation = state.conversation;
-  nodes.repo.textContent = conversation?.selected_repository || state.repo || 'Sin repositorio';
-  if (conversation?.selected_branch || state.branch) {
-    nodes.branch.textContent = conversation?.selected_branch || state.branch;
-    nodes.branch.classList.remove('hidden');
+  const repo = conversation?.selected_repository || state.repo;
+  nodes.repoBadge.textContent = repo || 'Elegir repositorio';
+  nodes.repoBadge.classList.toggle('badge-accent', Boolean(repo));
+  nodes.repoBadge.classList.toggle('badge-plain', !repo);
+
+  if (state.git?.login) {
+    nodes.ghBadge.textContent = `@${state.git.login}`;
+    nodes.ghBadge.classList.remove('hidden');
   } else {
-    nodes.branch.classList.add('hidden');
+    nodes.ghBadge.classList.add('hidden');
   }
+
   setStatus(conversation?.execution_status ?? null, conversation ? undefined : 'Sin conversación');
   if (conversation?.conversation_ui_url) {
     nodes.openLink.href = conversation.conversation_ui_url;
@@ -271,7 +280,11 @@ function eventNode(event) {
   }
 
   if (kind === 'ErrorEvent' || event.error) {
-    return el(`<div class="status-line"><span class="pill error">${escapeHtml(event.detail ?? event.error ?? 'Error')}</span></div>`);
+    return el(
+      `<div class="status-line"><span class="pill error">${escapeHtml(
+        event.detail ?? event.error ?? 'Error',
+      )}</span></div>`,
+    );
   }
 
   return null;
@@ -291,17 +304,19 @@ function renderEvents() {
     }
   }
   if (!rendered) {
+    const repo = state.repo || 'sin repositorio';
     nodes.messages.innerHTML = `
       <section class="welcome">
         <div class="brand"><span class="brand-mark">M</span><span>OpenHands</span></div>
-        <h2>Prueba OpenHands desde aquí</h2>
+        <h2>¿En qué quieres que trabaje?</h2>
         <p>
-          Pide un cambio y el agente trabajará en un sandbox real. Si indicas un
-          repositorio, lo clonará antes de empezar.
+          Trabajará sobre <strong>${escapeHtml(repo)}</strong>. Describe el cambio y
+          OpenHands abre la rama y el Pull Request por ti.
         </p>
         <div class="suggestions">
-          <button class="suggestion" data-prompt="Crea un archivo saludo.py que imprima 'hola mundo' y ejecútalo">Probar con código</button>
-          <button class="suggestion" data-prompt="Lista los archivos del directorio de trabajo y explica qué hay">Explorar el sandbox</button>
+          <button class="suggestion" data-prompt="Añade una sección de bienvenida al README">Mejorar el README</button>
+          <button class="suggestion" data-prompt="Revisa el proyecto y propón tres mejoras con su Pull Request">Proponer mejoras</button>
+          <button class="suggestion" data-prompt="Ejecuta los tests y corrige los que fallan">Arreglar tests</button>
         </div>
       </section>`;
     nodes.messages.querySelectorAll('[data-prompt]').forEach((button) => {
@@ -325,18 +340,84 @@ function mergeEvents(items) {
   return added;
 }
 
-/* ------------------------------ acciones ----------------------------- */
-async function loadHistory() {
+/* --------------------------- repositorios ---------------------------- */
+function renderRepoOptions(filter = '') {
+  const term = filter.trim().toLowerCase();
+  const items = state.repos.filter((repo) => repo.full_name.toLowerCase().includes(term));
+  nodes.repoOptions.innerHTML = '';
+
+  const none = el(`
+    <button class="repo-option ${state.repo ? '' : 'active'}" type="button" data-repo="">
+      <span>Sandbox vacío (sin repositorio)</span>
+    </button>
+  `);
+  nodes.repoOptions.append(none);
+
+  for (const repo of items) {
+    const active = repo.full_name === state.repo ? 'active' : '';
+    const node = el(`
+      <button class="repo-option ${active}" type="button" data-repo="${escapeHtml(repo.full_name)}">
+        <span>${escapeHtml(repo.full_name)}</span>
+        <span class="lock">${repo.is_public ? 'público' : 'privado'}</span>
+      </button>
+    `);
+    nodes.repoOptions.append(node);
+  }
+
+  nodes.repoOptions.querySelectorAll('[data-repo]').forEach((button) => {
+    button.addEventListener('click', () => {
+      state.repo = button.dataset.repo;
+      localStorage.setItem(STORE.repo, state.repo);
+      renderRepoOptions(nodes.repoSearch.value);
+      renderHeader();
+      renderEvents();
+    });
+  });
+}
+
+function renderGitRow() {
+  if (state.git?.login) {
+    nodes.ghLogin.textContent = state.git.name || state.git.login;
+    nodes.ghNote.textContent = `@${state.git.login} · conectada en OpenHands`;
+    nodes.ghConnect.textContent = 'Ver cuenta';
+    if (state.git.avatar_url) {
+      nodes.ghAvatar.src = state.git.avatar_url;
+      nodes.ghAvatar.hidden = false;
+    }
+  } else {
+    nodes.ghLogin.textContent = 'GitHub sin conectar';
+    nodes.ghNote.textContent = 'Conecta tu cuenta en OpenHands para ver tus repositorios';
+    nodes.ghConnect.textContent = 'Conectar GitHub';
+    nodes.ghAvatar.hidden = true;
+  }
+  nodes.ghConnect.href = GITHUB_SETTINGS_URL;
+}
+
+async function loadRepositories() {
   try {
-    const data = await searchConversations();
-    state.history = data?.items ?? data ?? [];
-    renderHistory();
-  } catch (err) {
-    if (err.status === 401) openConnect('La clave de API no es válida.');
-    else toast(err.message, { type: 'error' });
+    const data = await gitRepositories();
+    state.repos = (data?.items ?? []).slice().sort((a, b) => a.full_name.localeCompare(b.full_name));
+  } catch {
+    state.repos = [];
+  }
+  renderRepoOptions(nodes.repoSearch.value);
+}
+
+async function loadGit() {
+  try {
+    state.git = await gitInfo();
+  } catch {
+    state.git = null;
+  }
+  renderGitRow();
+  if (state.git) await loadRepositories();
+  else {
+    state.repos = [];
+    renderRepoOptions();
   }
 }
 
+/* ------------------------------ acciones ----------------------------- */
 async function loadAccount() {
   if (!state.key) return;
   try {
@@ -345,11 +426,24 @@ async function loadAccount() {
     nodes.account.textContent = name;
     nodes.accountMeta.textContent = state.me?.email ?? 'OpenHands Cloud';
     nodes.accountAvatar.textContent = String(name).slice(0, 1).toUpperCase();
+    await loadGit();
+    renderHeader();
     await loadHistory();
   } catch (err) {
     nodes.account.textContent = 'Sin conexión';
     nodes.accountMeta.textContent = err.message;
-    openConnect(err.message);
+    openConnect(err.message, 1);
+  }
+}
+
+async function loadHistory() {
+  try {
+    const data = await searchConversations();
+    state.history = data?.items ?? [];
+    renderHistory();
+  } catch (err) {
+    if (err.status === 401) openConnect(err.message, 1);
+    else toast(err.message, { type: 'error' });
   }
 }
 
@@ -374,7 +468,7 @@ function startPolling() {
       }
       const events = await searchEvents(state.conversation.id);
       if (mergeEvents(events?.items)) renderEvents();
-      if (!RUNNING.has(state.conversation?.execution_status) && state.conversation?.execution_status) {
+      if (state.conversation?.execution_status && !RUNNING.has(state.conversation.execution_status)) {
         stopPolling();
         loadHistory().catch(() => {});
       }
@@ -408,17 +502,17 @@ async function waitForConversation(taskId) {
     const task = Array.isArray(tasks) ? tasks.find((item) => item.id === taskId) ?? tasks[0] : tasks;
     setStatus(task?.status === 'READY' ? 'idle' : 'running', START_LABELS[task?.status] ?? task?.status);
     if (task?.status === 'READY' && task.app_conversation_id) return task.app_conversation_id;
-    if (task?.status === 'ERROR') throw new Error(task.detail ?? 'OpenHands no pudo crear el sandbox');
+    if (task?.status === 'ERROR') throw new Error(task.detail ?? 'OpenHands no pudo preparar el entorno');
     await new Promise((resolve) => setTimeout(resolve, 2500));
   }
-  throw new Error('La creación del sandbox tardó demasiado (8 min).');
+  throw new Error('La preparación tardó demasiado (8 min).');
 }
 
 async function sendPrompt() {
   const text = nodes.prompt.value.trim();
   if (!text || state.sending || state.starting) return;
   if (!state.key) {
-    openConnect();
+    openConnect('Conecta tu cuenta de OpenHands para empezar.', 1);
     return;
   }
 
@@ -432,22 +526,19 @@ async function sendPrompt() {
     if (!state.conversation?.id) {
       state.starting = true;
       state.sending = false;
-      nodes.sendingText.textContent = 'Creando sandbox y preparando el repositorio…';
-      setStatus('running', 'Creando conversación…');
+      nodes.sendingText.textContent = 'Preparando el entorno de trabajo…';
+      setStatus('running', 'Preparando el entorno…');
       state.events.clear();
-      renderEvents();
       nodes.messages.innerHTML = `
         <div class="msg user"><div><div class="bubble">${renderMarkdown(text)}</div></div></div>
-        <div class="status-line"><span class="pill"><span class="spinner"></span>Creando sandbox y preparando el repositorio…</span></div>`;
+        <div class="status-line"><span class="pill"><span class="spinner"></span>Preparando el entorno de trabajo…</span></div>`;
       scrollToBottom();
 
       const task = await startConversation({
         initial_message: { role: 'user', content: [{ type: 'text', text }], run: true },
         ...(state.repo ? { selected_repository: state.repo } : {}),
-        ...(state.branch ? { selected_branch: state.branch } : {}),
       });
-      const taskId = task?.id;
-      const conversationId = task?.app_conversation_id ?? (await waitForConversation(taskId));
+      const conversationId = task?.app_conversation_id ?? (await waitForConversation(task?.id));
       state.starting = false;
       await openConversation(conversationId);
       startPolling();
@@ -475,10 +566,6 @@ function newConversation() {
   stopPolling();
   state.conversation = null;
   state.events.clear();
-  const savedRepo = state.repo;
-  const savedBranch = state.branch;
-  state.repo = savedRepo;
-  state.branch = savedBranch;
   renderHeader();
   renderEvents();
   renderHistory();
@@ -487,58 +574,103 @@ function newConversation() {
 }
 
 /* ----------------------------- conexión ------------------------------ */
-function openConnect(message) {
+function openConnect(message, step = 1) {
   nodes.modal.classList.add('visible');
-  nodes.modalError.textContent = message ?? '';
-  nodes.modalError.style.display = message ? 'block' : 'none';
+  nodes.error.textContent = message ?? '';
+  nodes.error.classList.toggle('visible', Boolean(message));
   nodes.inputKey.value = state.key ?? '';
-  nodes.inputBase.value = state.base ?? DEFAULTS.base;
-  nodes.inputRepo.value = state.repo ?? '';
-  nodes.inputBranch.value = state.branch ?? '';
-  nodes.inputKey.focus();
+  nodes.inputBase.value = state.base ?? DEFAULT_BASE;
+  nodes.repoSearch.value = '';
+  goToStep(step);
 }
 
 function closeConnect() {
   nodes.modal.classList.remove('visible');
 }
 
-nodes.connectForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
+function goToStep(step) {
+  const second = step === 2;
+  nodes.step.classList.toggle('hidden', !second);
+  nodes.hint.textContent = second ? 'Paso 2 de 2' : 'Paso 1 de 2';
+  nodes.submit.classList.toggle('hidden', second);
+  nodes.changeKey.classList.toggle('hidden', !second);
+  nodes.inputKey.disabled = second;
+  if (second) {
+    renderGitRow();
+    renderRepoOptions(nodes.repoSearch.value);
+  } else {
+    nodes.inputKey.focus();
+  }
+}
+
+async function connect() {
   const key = nodes.inputKey.value.trim();
-  const base = nodes.inputBase.value.trim() || DEFAULTS.base;
-  const repo = nodes.inputRepo.value.trim();
-  const branch = nodes.inputBranch.value.trim();
+  const base = nodes.inputBase.value.trim() || DEFAULT_BASE;
   if (!key) {
-    nodes.modalError.textContent = 'Pega una clave de API de OpenHands.';
-    nodes.modalError.style.display = 'block';
+    openConnect('Pega tu clave de API de OpenHands.', 1);
     return;
   }
   state.key = key;
   state.base = base;
-  state.repo = repo;
-  state.branch = branch;
   localStorage.setItem(STORE.key, key);
   localStorage.setItem(STORE.base, base);
-  localStorage.setItem(STORE.repo, repo);
-  localStorage.setItem(STORE.branch, branch);
-  closeConnect();
-  nodes.account.textContent = 'Conectando…';
-  await loadAccount();
-  renderHeader();
-  updateComposer();
-  if (!nodes.modal.classList.contains('visible')) {
-    toast('Cuenta de OpenHands conectada', { type: 'success' });
+  nodes.error.classList.remove('visible');
+  nodes.submit.disabled = true;
+  nodes.submit.textContent = 'Conectando…';
+
+  try {
+    state.me = await usersMe();
+    const name = state.me?.name || state.me?.email || 'Cuenta conectada';
+    nodes.account.textContent = name;
+    nodes.accountMeta.textContent = state.me?.email ?? 'OpenHands Cloud';
+    nodes.accountAvatar.textContent = String(name).slice(0, 1).toUpperCase();
+
+    nodes.ghLogin.textContent = 'Buscando tu cuenta…';
+    nodes.ghNote.textContent = 'Leyendo la integración de GitHub';
+    goToStep(2);
+    await loadGit();
+    renderHeader();
+    loadHistory().catch(() => {});
+  } catch (err) {
+    state.key = '';
+    localStorage.removeItem(STORE.key);
+    openConnect(err.message, 1);
+  } finally {
+    nodes.submit.disabled = false;
+    nodes.submit.textContent = 'Continuar';
   }
+}
+
+nodes.connectForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  connect();
 });
 
-document.getElementById('connect-open').addEventListener('click', () => openConnect());
-document.getElementById('new-conversation').addEventListener('click', newConversation);
-document.getElementById('refresh-history').addEventListener('click', () => loadHistory());
+nodes.done.addEventListener('click', () => {
+  closeConnect();
+  renderHeader();
+  renderEvents();
+  updateComposer();
+  toast(state.repo ? `Repositorio: ${state.repo}` : 'Sin repositorio: sandbox vacío', {
+    type: 'success',
+  });
+});
+
+nodes.changeKey.addEventListener('click', () => goToStep(1));
+nodes.repoSearch.addEventListener('input', () => renderRepoOptions(nodes.repoSearch.value));
+nodes.modal.querySelectorAll('[data-close]').forEach((button) =>
+  button.addEventListener('click', closeConnect),
+);
 nodes.modal.addEventListener('click', (event) => {
   if (event.target === nodes.modal) closeConnect();
 });
 
-nodes.form.addEventListener('submit', (event) => {
+document.getElementById('connect-open').addEventListener('click', () => openConnect(null, state.key ? 2 : 1));
+nodes.repoBadge.addEventListener('click', () => openConnect(null, state.key ? 2 : 1));
+document.getElementById('new-conversation').addEventListener('click', newConversation);
+document.getElementById('refresh-history').addEventListener('click', () => loadHistory());
+
+nodes.composerForm.addEventListener('submit', (event) => {
   event.preventDefault();
   sendPrompt();
 });
@@ -560,7 +692,7 @@ renderHeader();
 renderHistory();
 updateComposer();
 if (!state.key) {
-  openConnect('Conecta tu cuenta de OpenHands para empezar.');
+  openConnect('Conecta tu cuenta de OpenHands para empezar.', 1);
 } else {
   loadAccount();
 }

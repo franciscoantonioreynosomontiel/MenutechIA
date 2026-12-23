@@ -673,7 +673,7 @@ async function renderSettings() {
               <div class="field"><label for="platformName">Nombre</label>
                 <input id="platformName" name="platformName" value="${escapeHtml(s.platform_name ?? '')}" /></div>
               <div class="field"><label for="accent">Color de acento</label>
-                <input id="accent" name="accent" type="color" value="${escapeHtml(s.platform_accent ?? '#6d5efc')}" style="height:42px;padding:4px" /></div>
+                <input id="accent" name="accent" type="color" value="${escapeHtml(s.platform_accent ?? '#f97316')}" style="height:42px;padding:4px" /></div>
             </div>
             <div class="field"><label for="logoUrl">URL del logotipo</label>
               <input id="logoUrl" name="logoUrl" value="${escapeHtml(s.platform_logo_url ?? '')}" placeholder="https://…/logo.svg" /></div>

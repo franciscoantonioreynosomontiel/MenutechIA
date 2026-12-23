@@ -286,7 +286,7 @@ create trigger platform_settings_set_updated_at
 
 insert into public.platform_settings (key, value) values
   ('platform_name', '"MenutechIA"'::jsonb),
-  ('platform_accent', '"#6d5efc"'::jsonb),
+  ('platform_accent', '"#f97316"'::jsonb),
   ('platform_logo_url', '""'::jsonb),
   ('llm_provider', '"openai"'::jsonb),
   ('llm_model', '"gpt-4.1"'::jsonb),

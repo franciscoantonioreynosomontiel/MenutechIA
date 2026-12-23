@@ -4,23 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>MenutechIA · OpenHands</title>
-    <meta name="description" content="Chat directo con OpenHands desde la plataforma" />
+    <meta name="description" content="Chat con OpenHands sobre tus repositorios de GitHub" />
     <link rel="stylesheet" href="assets/styles.css" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
     <style>
-      #connect-modal {
-        display: none;
-      }
-      #connect-modal.visible {
-        display: flex;
-      }
-      .account-lock {
-        font-size: 12px;
-        color: var(--text-dim, #9aa0b4);
-      }
-      .status-pill[data-status='running'] {
-        border-color: var(--accent);
-      }
+      #connect-modal { display: none; }
+      #connect-modal.visible { display: flex; }
+      .modal .divider { height: 1px; background: var(--border-soft); margin: 4px 0; }
+      .steps-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+      #repo-badge { cursor: pointer; }
     </style>
   </head>
   <body>
@@ -40,12 +32,12 @@
         </div>
         <div class="conv-list" id="conversation-list"></div>
         <div class="sidebar-foot">
-          <button class="btn btn-ghost btn-sm" id="connect-open" type="button">Cuenta de OpenHands</button>
+          <button class="btn btn-ghost btn-sm" id="connect-open" type="button">Cuenta y repositorio</button>
           <div class="user-chip">
             <div class="avatar" id="account-avatar">·</div>
             <div style="min-width: 0">
               <div class="name" id="account-name">Sin conectar</div>
-              <div class="role account-lock" id="account-meta">Pega tu API key</div>
+              <div class="role" id="account-meta">Conecta tu cuenta</div>
             </div>
           </div>
         </div>
@@ -54,8 +46,8 @@
       <main class="main">
         <header class="topbar">
           <div class="repo">
-            <span class="badge badge-plain" id="repo-badge">Sin repositorio</span>
-            <span class="badge badge-accent hidden" id="branch-badge"></span>
+            <button class="badge badge-plain" id="repo-badge" type="button" title="Cambiar repositorio">Sin repositorio</button>
+            <span class="badge badge-accent hidden" id="gh-badge"></span>
             <span class="badge badge-plain" id="run-status">Sin conversación</span>
           </div>
           <div class="topbar-actions">
@@ -72,7 +64,6 @@
             <div class="sending-indicator" id="sending">
               <span class="spinner"></span>
               <span id="sending-text">OpenHands está trabajando…</span>
-
             </div>
             <form id="composer-form">
               <div class="composer-box">
@@ -90,42 +81,69 @@
       </main>
     </div>
 
-    <!-- conexión con OpenHands -->
+    <!-- conexión: cuenta de OpenHands + cuenta de GitHub + repositorio -->
     <div class="modal-backdrop" id="connect-modal">
       <div class="modal">
         <div class="spread">
-          <h3>Conectar OpenHands</h3>
-          <button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('connect-modal').classList.remove('visible')">Cerrar</button>
+          <h3>Conectar</h3>
+          <button class="btn btn-ghost btn-sm" type="button" data-close>Ahora no</button>
         </div>
         <p class="modal-sub">
-          Usa tu clave de API de OpenHands Cloud. Se guarda solo en este navegador;
-          no se envía a ningún otro servidor.
+          Tu clave se guarda solo en este navegador. Los repositorios salen de la
+          cuenta de GitHub que tengas conectada en OpenHands.
         </p>
         <form id="connect-form" class="stack">
           <div class="auth-error" id="connect-error" role="alert"></div>
+
           <div class="field">
-            <label for="oh-key">API key de OpenHands</label>
+            <div class="spread">
+              <label for="oh-key">1 · Clave de API de OpenHands</label>
+              <button class="btn btn-ghost btn-sm hidden" id="change-key" type="button">Cambiar clave</button>
+            </div>
             <input id="oh-key" type="password" autocomplete="off" placeholder="oh_…" required />
-            <span class="hint">Settings → API Keys en app.all-hands.dev</span>
+            <span class="hint">En app.all-hands.dev → Settings → API Keys.</span>
           </div>
-          <div class="field">
-            <label for="oh-base">URL del servidor</label>
-            <input id="oh-base" placeholder="https://app.all-hands.dev" />
-            <span class="hint">Cámbiala solo si usas otro servidor compatible.</span>
-          </div>
-          <div class="cols">
-            <div class="field">
-              <label for="oh-repo">Repositorio (opcional)</label>
-              <input id="oh-repo" placeholder="usuario/repositorio" />
+
+          <details id="advanced">
+            <summary class="small muted" style="cursor: pointer">Opciones avanzadas</summary>
+            <div class="field" style="margin-top: 10px">
+              <label for="oh-base">Servidor</label>
+              <input id="oh-base" placeholder="https://app.all-hands.dev" />
             </div>
-            <div class="field">
-              <label for="oh-branch">Rama (opcional)</label>
-              <input id="oh-branch" placeholder="main" />
-            </div>
-          </div>
+          </details>
+
           <div class="row">
-            <button class="btn btn-primary" type="submit">Conectar</button>
+            <button class="btn btn-primary" id="connect-submit" type="submit">Continuar</button>
+            <span class="steps-line" id="connect-hint">Paso 1 de 2</span>
           </div>
+
+          <div class="divider"></div>
+
+          <section id="repo-step" class="stack hidden">
+            <div class="field">
+              <label>2 · Cuenta de GitHub y repositorio</label>
+              <div class="gh-row" id="gh-row">
+                <img id="gh-avatar" alt="" hidden />
+                <div style="min-width: 0">
+                  <div class="gh-name" id="gh-login">Comprobando…</div>
+                  <div class="gh-note" id="gh-note">Buscando tu cuenta conectada</div>
+                </div>
+                <a class="btn btn-sm" id="gh-connect" href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">Conectar GitHub</a>
+              </div>
+            </div>
+
+            <div class="field" id="repo-field">
+              <input id="repo-search" placeholder="Buscar repositorio…" autocomplete="off" />
+              <div class="repo-options" id="repo-options"></div>
+              <span class="hint">
+                La rama y el Pull Request los crea OpenHands; no hace falta escribirlos.
+              </span>
+            </div>
+
+            <div class="row">
+              <button class="btn btn-primary" id="connect-done" type="button">Empezar a usar OpenHands</button>
+            </div>
+          </section>
         </form>
       </div>
     </div>

@@ -19,7 +19,7 @@ export function isConfigured() {
 export const brand = () => ({
   name: localStorage.getItem('menutech.brand.name') || config.platformName || 'MenutechIA',
   logoUrl: localStorage.getItem('menutech.brand.logo') || config.logoUrl || '',
-  accent: localStorage.getItem('menutech.brand.accent') || config.accent || '#6d5efc',
+  accent: localStorage.getItem('menutech.brand.accent') || config.accent || '#f97316',
 });
 
 export function applyBranding() {

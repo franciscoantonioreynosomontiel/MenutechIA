@@ -37,7 +37,7 @@ window.MENUTECH_CONFIG = {
   supabaseUrl: 'https://TU-PROYECTO.supabase.co',
   supabaseAnonKey: 'eyJhbGciOi...', // anon public key
   platformName: 'MenutechIA',
-  accent: '#6d5efc',
+  accent: '#f97316',
   logoUrl: '',
 };
 ```
