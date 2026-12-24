@@ -69,6 +69,7 @@ Copia `seed.example.sql`, cambia los correos y ejecútalo. Crea:
 | Dev 1 | `dev1` | `OH_KEY_DEV1` |
 | Dev 2 | `dev2` | `OH_KEY_DEV2` |
 
+La plantilla visible en GitHub es `bootstrap.example.sql`: cámbiala y ejecútala.
 Para un arranque local con un correo real, usa `bootstrap.local.sql`. Ese archivo
 está en `.gitignore` y no se sube al repositorio. Crea tu perfil como superadmin y
 las tres cuentas asignadas inicialmente a ti; luego las reasignas en Configuración.

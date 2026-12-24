@@ -89,7 +89,8 @@ to sign up** en **Authentication → Providers → Email**.
 El primer superadmin no puede ascender a nadie desde la interfaz: hay que crearlo
 en la base de datos. Edita `supabase/seed.example.sql` con tus correos y ejecútalo.
 
-Si prefieres un archivo local con tu correo real, usa
+La plantilla visible en GitHub es `supabase/bootstrap.example.sql`: cámbiala y
+ejecútala. Si prefieres una copia local con tu correo real, usa
 `supabase/bootstrap.local.sql` (está en `.gitignore`, no se sube al repositorio).
 Crea tu perfil como `superadmin` y tres cuentas (`Principal`, `Dev 1`, `Dev 2`)
 asignadas inicialmente a ti. Después puedes reasignarlas en Configuración.
@@ -195,6 +196,7 @@ supabase/
   migrations/002_menutech_account_config.sql
   migrations/003_menutech_admin_readonly.sql
   functions/admin-create-user/index.ts
+  bootstrap.example.sql
   seed.example.sql
   README.md
 ```

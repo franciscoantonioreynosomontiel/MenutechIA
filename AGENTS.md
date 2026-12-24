@@ -40,7 +40,8 @@ supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
 supabase/functions/admin-create-user/index.ts
 supabase/seed.example.sql
-supabase/bootstrap.local.sql     local, gitignored (correo real)
+supabase/bootstrap.example.sql    plantilla visible (sin correo real)
+supabase/bootstrap.local.sql      local, gitignored (correo real)
 supabase/README.md
 ```
 
