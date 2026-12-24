@@ -83,9 +83,12 @@ export function conversationStatus(status) {
   return extra[status] ?? statusLabel(status);
 }
 
+export function cleanAssistantText(value) {
+  return String(value ?? '').replace(/\bOpenHands(?:\s+Cloud)?\b/gi, 'el asistente');
+}
+
 export function cleanBrandText(value) {
-  return String(value ?? '')
-    .replace(/\bOpenHands\b/gi, 'el asistente')
+  return cleanAssistantText(value)
     .replace(/\bGitHub\b/gi, 'la cuenta de repositorios')
     .replace(/\bSupabase\b/gi, 'el servicio');
 }
@@ -210,7 +213,7 @@ export function cleanAgentText(raw) {
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return cleanBrandText(text);
+  return cleanAssistantText(text);
 }
 
 export function visibleMessage(event) {
