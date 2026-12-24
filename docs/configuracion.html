@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Configuración · MenutechIA</title>
-    <meta name="description" content="Usuarios, roles y cuentas de OpenHands" />
+    <meta name="description" content="Usuarios y APIs de OpenHands" />
     <meta name="theme-color" content="#faf7f2" />
     <link rel="stylesheet" href="assets/styles.css" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
@@ -17,7 +17,6 @@
         <a class="active" href="configuracion.html">Configuración</a>
         <span class="user-chip">
           <span class="user-email" id="nav-email"></span>
-          <span class="user-role" id="nav-role"></span>
         </span>
         <button class="btn btn-ghost btn-sm" id="logout" type="button">Salir</button>
       </nav>
@@ -25,27 +24,22 @@
 
     <main class="page-main">
       <div class="page-title">
-        <div>
-          <h1>Configuración</h1>
-          <p class="muted">
-            Crea usuarios, asigna roles y conecta cada cuenta de OpenHands con su
-            usuario, su GitHub y su repositorio. Las claves nunca se muestran.
-          </p>
-        </div>
+        <h1>Configuración</h1>
+        <p class="muted">Crea usuarios y asigna una API de OpenHands a cada uno.</p>
       </div>
 
       <section class="card">
         <div class="card-head">
           <div>
             <h2>Usuarios</h2>
-            <p class="hint">El rol decide qué puede ver y hacer cada persona.</p>
+            <p class="hint">Crea la persona y asígnale una API en la sección de abajo.</p>
           </div>
         </div>
 
         <form id="user-form" class="form-grid">
           <div class="field">
             <label for="user-name">Nombre</label>
-            <input id="user-name" placeholder="Ej. Ana" autocomplete="off" required />
+            <input id="user-name" placeholder="Nombre" autocomplete="off" required />
           </div>
           <div class="field">
             <label for="user-email">Correo</label>
@@ -55,14 +49,6 @@
             <label for="user-password">Contraseña inicial</label>
             <input id="user-password" type="password" minlength="6" placeholder="Mínimo 6 caracteres" autocomplete="new-password" required />
           </div>
-          <div class="field">
-            <label for="user-role">Rol</label>
-            <select id="user-role">
-              <option value="dev">Dev</option>
-              <option value="admin">Admin (solo lectura)</option>
-              <option value="superadmin">Superadmin</option>
-            </select>
-          </div>
           <div class="form-actions">
             <button class="btn btn-primary" id="user-submit" type="submit">Crear usuario</button>
             <a class="btn btn-ghost" id="supabase-users" href="https://supabase.com/dashboard" target="_blank" rel="noopener">
@@ -71,10 +57,8 @@
           </div>
         </form>
         <div class="form-error hidden" id="user-error" role="alert"></div>
-        <p class="hint">
-          Para crear usuarios desde aquí hay que desplegar la función
-          <code>admin-create-user</code>. Si no está desplegada, crea el usuario
-          en Supabase Authentication y luego asígnale el rol aquí.
+        <p class="hint" id="user-hint">
+          Si no puedes crear usuarios aquí, créalos en Supabase Authentication y vuelve a esta página.
         </p>
 
         <div class="user-list" id="user-list"></div>
@@ -83,84 +67,35 @@
       <section class="card">
         <div class="card-head">
           <div>
-            <h2>Cuentas de OpenHands</h2>
+            <h2>APIs de OpenHands</h2>
             <p class="hint">
-              Cada cuenta tiene un identificador visible (<code>dev1</code>,
-              <code>dev2</code>…), una clave guardada en Vault y un usuario asignado.
+              Crea una API, asígnala a un usuario y guarda su clave en Supabase Vault.
+              Después elige su repositorio en la tarjeta. La clave no se escribe en esta página.
             </p>
           </div>
+          <button class="btn btn-sm btn-ghost" id="accounts-refresh" type="button">Actualizar</button>
         </div>
 
         <form id="account-form" class="form-grid">
           <input id="account-id" type="hidden" />
-          <input id="account-base" type="hidden" />
 
           <div class="field">
-            <label for="account-label">Nombre visible</label>
-            <input id="account-label" placeholder="Ej. Dev 3" required />
-          </div>
-          <div class="field">
-            <label for="account-slug">Identificador</label>
-            <input id="account-slug" placeholder="Ej. dev3" pattern="[a-z0-9][a-z0-9\-]{1,30}" required />
-            <span class="hint">Solo minúsculas, números y guiones. Se usa para nombrar la clave en Vault.</span>
+            <label for="account-label">Nombre de la API</label>
+            <input id="account-label" placeholder="Ej. Cuenta de Ana" required />
           </div>
           <div class="field">
             <label for="account-owner">Usuario asignado</label>
             <select id="account-owner" required></select>
           </div>
-          <div class="field">
-            <label for="account-github">Cuenta de GitHub</label>
-            <input id="account-github" placeholder="Ej. dev3-gh" autocomplete="off" />
-            <span class="hint">La conexión real se hace dentro de OpenHands; aquí guardas qué cuenta corresponde.</span>
-          </div>
-          <div class="field field-wide">
-            <label for="account-repo">Repositorio por defecto</label>
-            <div class="row">
-              <select id="account-repo">
-                <option value="">Sin repositorio</option>
-              </select>
-              <button class="btn" id="load-repos" type="button">Cargar repositorios</button>
-            </div>
-            <span class="hint" id="repo-hint">Escribe la clave y pulsa “Cargar repositorios”; después elige el repo y guarda.</span>
-          </div>
-          <div class="field field-wide">
-            <label for="account-key">API key de OpenHands</label>
-            <input id="account-key" type="password" autocomplete="new-password" placeholder="Nueva clave (no se muestra la actual)" />
-            <span class="hint">Se guarda cifrada en Supabase Vault. Déjala vacía para conservar la actual.</span>
-          </div>
-
-          <label class="switch-field" for="account-auto">
-            <span class="switch-text">
-              <span class="switch-title">Publicar directo en la rama principal</span>
-              <span class="hint">Si está activo, el agente sube los cambios a main sin Pull Request.</span>
-            </span>
-            <input class="switch" id="account-auto" type="checkbox" />
-          </label>
-          <label class="switch-field" for="account-active">
-            <span class="switch-text">
-              <span class="switch-title">Cuenta activa</span>
-              <span class="hint">Si se desactiva, la clave no se puede usar.</span>
-            </span>
-            <input class="switch" id="account-active" type="checkbox" checked />
-          </label>
 
           <div class="form-actions field-wide">
-            <button class="btn btn-primary" id="account-submit" type="submit">Guardar cuenta</button>
-            <button class="btn btn-ghost" id="account-reset" type="button">Nueva cuenta</button>
+            <button class="btn btn-primary" id="account-submit" type="submit">Guardar API</button>
+            <button class="btn btn-ghost" id="account-reset" type="button">Nueva API</button>
           </div>
         </form>
         <div class="form-error hidden" id="account-error" role="alert"></div>
 
         <div class="account-list" id="account-list"></div>
-      </section>
-
-      <section class="card card-soft">
-        <h2>Cómo se separa cada quien</h2>
-        <div class="steps">
-          <div><strong>Superadmin</strong><span>Ve y usa las tres cuentas. Crea usuarios y rota claves.</span></div>
-          <div><strong>Admin</strong><span>Ve la actividad de los devs en solo lectura. No recibe claves.</span></div>
-          <div><strong>Dev</strong><span>Solo ve su cuenta y su chat. No puede ver a otro dev.</span></div>
-        </div>
       </section>
     </main>
 

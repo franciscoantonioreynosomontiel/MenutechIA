@@ -4,15 +4,7 @@ export { el, escapeHtml, relativeTime, statusLabel, toast };
 
 export const CONFIG = window.MENUTECH_CONFIG ?? {};
 export const DEFAULT_OH_BASE = CONFIG.openhandsUrl || 'https://app.all-hands.dev';
-export const GITHUB_SETTINGS_URL = 'https://app.all-hands.dev/settings';
 export const SYNC_DELAY = 1200;
-
-export const ROLE_LABELS = {
-  superadmin: 'Superadmin',
-  admin: 'Admin',
-  dev: 'Dev',
-};
-export const ROLE_OPTIONS = ['dev', 'admin', 'superadmin'];
 
 export const RUNNING = new Set(['running', 'waiting_for_confirmation', 'paused']);
 export const START_LABELS = {
@@ -302,7 +294,7 @@ export async function loadProfiles() {
 
 export async function loadAccounts() {
   const { data, error } = await AUTH.from('mt_openhands_accounts')
-    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,created_at')
+    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,vault_secret_name,created_at')
     .order('created_at', { ascending: true });
   if (error) throw error;
   return data ?? [];
@@ -316,19 +308,11 @@ export async function loadAccountSecrets() {
   return new Map((data ?? []).map((row) => [row.id, row.vault_secret_name]));
 }
 
-export async function dbUpdateRole(profileId, nextRole) {
-  const { data, error } = await AUTH.from('mt_profiles')
-    .update({ role: nextRole })
-    .eq('id', profileId)
-    .select('id');
-  if (error) throw error;
-  if (!data?.length) throw new Error('No se pudo cambiar el rol.');
-}
 
 export async function dbCreateAccount(payload) {
   const { data, error } = await AUTH.from('mt_openhands_accounts')
     .insert(payload)
-    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,created_at')
+    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,vault_secret_name,created_at')
     .single();
   if (error) throw error;
   return data;
@@ -338,24 +322,19 @@ export async function dbUpdateAccount(id, payload) {
   const { data, error } = await AUTH.from('mt_openhands_accounts')
     .update(payload)
     .eq('id', id)
-    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,created_at')
+    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,vault_secret_name,created_at')
     .single();
   if (error) throw error;
   return data;
 }
 
-export async function dbSetSecret(name, secret) {
-  const { error } = await AUTH.rpc('mt_set_secret', { p_name: name, p_secret: secret });
-  if (error) throw error;
-}
-
-export async function dbCreateUser({ email, password, full_name, role }) {
-  const { data, error } = await AUTH.functions.invoke('admin-create-user', {
-    body: { email, password, full_name, role },
+export async function dbCreateUser({ email, password, full_name }) {
+  const { data, error } = await AUTH.functions.invoke('create-user', {
+    body: { email, password, full_name },
   });
   if (error) {
     let message = error.message;
-    let status = error.context?.status;
+    const status = error.context?.status;
     try {
       const body = await error.context?.json?.();
       if (body?.error) message = body.error;
@@ -516,16 +495,4 @@ export class OhClient {
       body: { role: 'user', content: [{ type: 'text', text }], run: true },
     });
   }
-}
-
-export function showFatal(title, message, { href = 'index.html', label = 'Volver al chat' } = {}) {
-  document.body.innerHTML = `
-    <div class="page-center">
-      <div class="card fatal-card">
-        <div class="auth-brand">MenutechIA</div>
-        <h1>${escapeHtml(title)}</h1>
-        <p class="muted">${escapeHtml(message)}</p>
-        <a class="btn btn-primary" href="${escapeHtml(href)}">${escapeHtml(label)}</a>
-      </div>
-    </div>`;
 }

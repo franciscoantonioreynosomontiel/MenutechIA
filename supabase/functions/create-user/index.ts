@@ -26,7 +26,7 @@ Deno.serve(async (req) => {
 
   const authorization = req.headers.get('Authorization') ?? '';
   if (!authorization.startsWith('Bearer ')) {
-    return json({ error: 'Falta la sesión del superadmin.' }, 401);
+    return json({ error: 'Falta la sesión del administrador.' }, 401);
   }
 
   const userClient = createClient(url, anonKey, {
@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (profileError) return json({ error: 'No se pudo leer el perfil.' }, 500);
   if (profile?.role !== 'superadmin') {
-    return json({ error: 'Solo el superadmin puede crear usuarios.' }, 403);
+    return json({ error: 'Solo el administrador puede crear usuarios.' }, 403);
   }
 
   let body: Record<string, unknown>;
@@ -59,13 +59,12 @@ Deno.serve(async (req) => {
   const email = String(body.email ?? '').trim().toLowerCase();
   const password = String(body.password ?? '');
   const fullName = String(body.full_name ?? '').trim();
-  const role = String(body.role ?? 'dev');
+  const role = 'dev';
 
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'Correo inválido.' }, 400);
   if (password.length < 6) {
     return json({ error: 'La contraseña debe tener al menos 6 caracteres.' }, 400);
   }
-  if (!['dev', 'admin', 'superadmin'].includes(role)) return json({ error: 'Rol inválido.' }, 400);
   if (!fullName) return json({ error: 'El nombre es obligatorio.' }, 400);
 
   const adminClient = createClient(url, serviceKey, {
@@ -99,7 +98,6 @@ Deno.serve(async (req) => {
       id: created.user.id,
       email,
       full_name: fullName,
-      role,
     },
   });
 });

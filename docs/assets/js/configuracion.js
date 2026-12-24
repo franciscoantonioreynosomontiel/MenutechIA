@@ -1,17 +1,13 @@
 import {
   AUTH,
   DEFAULT_OH_BASE,
-  GITHUB_SETTINGS_URL,
   OhClient,
-  ROLE_LABELS,
-  ROLE_OPTIONS,
   SUPABASE_USERS_URL,
   accountLabel,
+  createKeyLoader,
   dbCreateAccount,
   dbCreateUser,
-  dbSetSecret,
   dbUpdateAccount,
-  dbUpdateRole,
   el,
   escapeHtml,
   friendlyError,
@@ -27,34 +23,25 @@ import {
 
 const nodes = {
   navEmail: document.getElementById('nav-email'),
-  navRole: document.getElementById('nav-role'),
   logout: document.getElementById('logout'),
   userForm: document.getElementById('user-form'),
   userName: document.getElementById('user-name'),
   userEmail: document.getElementById('user-email'),
   userPassword: document.getElementById('user-password'),
-  userRole: document.getElementById('user-role'),
   userSubmit: document.getElementById('user-submit'),
   userError: document.getElementById('user-error'),
+  userHint: document.getElementById('user-hint'),
   supabaseUsers: document.getElementById('supabase-users'),
   userList: document.getElementById('user-list'),
   accountForm: document.getElementById('account-form'),
   accountId: document.getElementById('account-id'),
-  accountBase: document.getElementById('account-base'),
   accountLabel: document.getElementById('account-label'),
-  accountSlug: document.getElementById('account-slug'),
   accountOwner: document.getElementById('account-owner'),
-  accountGithub: document.getElementById('account-github'),
-  accountRepo: document.getElementById('account-repo'),
-  accountKey: document.getElementById('account-key'),
-  accountAuto: document.getElementById('account-auto'),
-  accountActive: document.getElementById('account-active'),
   accountSubmit: document.getElementById('account-submit'),
   accountReset: document.getElementById('account-reset'),
   accountError: document.getElementById('account-error'),
   accountList: document.getElementById('account-list'),
-  loadRepos: document.getElementById('load-repos'),
-  repoHint: document.getElementById('repo-hint'),
+  accountsRefresh: document.getElementById('accounts-refresh'),
 };
 
 let ctx = null;
@@ -63,8 +50,7 @@ let accounts = [];
 let secrets = new Map();
 let keyStatus = new Map();
 let editingId = null;
-let repos = [];
-let currentRepo = '';
+const reposByAccount = new Map();
 
 function setError(node, message = '') {
   node.textContent = message;
@@ -78,53 +64,36 @@ function clearErrors() {
 
 function renderNav() {
   nodes.navEmail.textContent = ctx?.profile?.email ?? '';
-  nodes.navRole.textContent = ROLE_LABELS[ctx?.profile?.role] ?? ctx?.profile?.role ?? '';
   nodes.supabaseUsers.href = SUPABASE_USERS_URL;
+}
+
+function assignedApiNames(profileId) {
+  return accounts
+    .filter((account) => account.owner_id === profileId)
+    .map((account) => account.label || accountLabel(account));
 }
 
 function renderUsers() {
   nodes.userList.innerHTML = '';
   if (!profiles.length) {
-    nodes.userList.append(el('<p class="hint">Todavía no hay perfiles.</p>'));
+    nodes.userList.append(el('<p class="hint">Todavía no hay usuarios.</p>'));
     return;
   }
 
   for (const profile of profiles) {
     const isMe = profile.id === ctx.profile.id;
-    const row = el(`
-      <div class="user-row">
-        <div class="user-main">
-          <div class="user-name">${escapeHtml(profile.display_name || profile.email || 'Usuario')}${isMe ? ' · Tú' : ''}</div>
-          <div class="user-sub">${escapeHtml(profile.email || '')}</div>
+    const apis = assignedApiNames(profile.id);
+    nodes.userList.append(
+      el(`
+        <div class="user-row">
+          <div class="user-main">
+            <div class="user-name">${escapeHtml(profile.display_name || profile.email || 'Usuario')}${isMe ? ' · Tú' : ''}</div>
+            <div class="user-sub">${escapeHtml(profile.email || '')}</div>
+          </div>
+          <span class="user-api">${apis.length ? `API: ${escapeHtml(apis.join(', '))}` : 'Sin API'}</span>
         </div>
-      </div>
-    `);
-    const select = el('<select aria-label="Rol"></select>');
-    select.dataset.profile = profile.id;
-    for (const role of ROLE_OPTIONS) {
-      const option = document.createElement('option');
-      option.value = role;
-      option.textContent = ROLE_LABELS[role];
-      if (role === profile.role) option.selected = true;
-      select.append(option);
-    }
-    select.disabled = isMe;
-    select.addEventListener('change', async () => {
-      select.disabled = true;
-      const previous = profile.role;
-      try {
-        await dbUpdateRole(profile.id, select.value);
-        toast(`Rol de ${profile.display_name || profile.email} actualizado.`, { type: 'success' });
-        await refresh();
-      } catch (error) {
-        select.value = previous;
-        toast(friendlyError(error, 'No se pudo cambiar el rol.'), { type: 'error' });
-      } finally {
-        select.disabled = isMe;
-      }
-    });
-    row.append(select);
-    nodes.userList.append(row);
+      `),
+    );
   }
 }
 
@@ -135,7 +104,7 @@ function renderOwners() {
     if (profile.role === 'admin' && profile.id !== ctx?.profile?.id) continue;
     const option = document.createElement('option');
     option.value = profile.id;
-    option.textContent = `${profile.display_name || profile.email} · ${ROLE_LABELS[profile.role]}`;
+    option.textContent = profile.display_name || profile.email || 'Usuario';
     nodes.accountOwner.append(option);
   }
   if (selected && profiles.some((profile) => profile.id === selected)) {
@@ -148,61 +117,69 @@ function renderOwners() {
   }
 }
 
-function renderRepoOptions() {
-  const selected = currentRepo || nodes.accountRepo.value;
-  nodes.accountRepo.innerHTML = '';
-  const empty = document.createElement('option');
-  empty.value = '';
-  empty.textContent = 'Sin repositorio';
-  nodes.accountRepo.append(empty);
+function secretNameOf(account) {
+  return secrets.get(account.id) || account.vault_secret_name || '';
+}
 
-  if (selected && !repos.some((repo) => repo.full_name === selected)) {
-    const current = document.createElement('option');
-    current.value = selected;
-    current.textContent = selected;
-    nodes.accountRepo.append(current);
+function repoName(repo) {
+  return repo?.name || String(repo?.full_name ?? '').split('/').pop() || 'Repositorio';
+}
+
+function repoOptions(account) {
+  const repos = reposByAccount.get(account.id) ?? [];
+  const stored = account.default_repository;
+  const list = repos.slice();
+  if (stored && !list.some((repo) => repo.full_name === stored)) {
+    list.unshift({ full_name: stored, name: repoName({ full_name: stored }) });
   }
-  for (const repo of repos) {
-    const option = document.createElement('option');
-    option.value = repo.full_name;
-    option.textContent = `${repo.full_name}${repo.private ? ' · privado' : ''}`;
-    nodes.accountRepo.append(option);
-  }
-  nodes.accountRepo.value = selected || '';
+  return [
+    '<option value="">Elige un repositorio</option>',
+    ...list.map((repo) => `<option value="${escapeHtml(repo.full_name)}" ${repo.full_name === stored ? 'selected' : ''}>${escapeHtml(repoName(repo))}</option>`),
+  ].join('');
 }
 
 function renderAccounts() {
   nodes.accountList.innerHTML = '';
   if (!accounts.length) {
-    nodes.accountList.append(el('<p class="hint">Todavía no hay cuentas de OpenHands.</p>'));
+    nodes.accountList.append(el('<p class="hint">Todavía no hay APIs. Crea la primera arriba.</p>'));
     return;
   }
 
   for (const account of accounts) {
     const owner = ownerOf(account, profiles);
     const hasKey = Boolean(keyStatus.get(account.id));
+    const secret = secretNameOf(account);
     const card = el(`
       <article class="account-card">
         <div class="account-top">
           <div>
             <div class="account-name">${escapeHtml(account.label || accountLabel(account))}</div>
-            <div class="account-slug">${escapeHtml(accountLabel(account))}</div>
+            <div class="account-secret">Secreto: ${escapeHtml(secret || 'sin nombre')}</div>
           </div>
-          <div class="row">
-            <span class="pill ${account.is_active ? 'is-ok' : 'is-error'}">${account.is_active ? 'Activa' : 'Inactiva'}</span>
-            <span class="pill ${hasKey ? 'is-ok' : ''}">${hasKey ? 'Clave en Vault' : 'Sin clave'}</span>
-          </div>
+          <span class="pill ${hasKey ? 'is-ok' : ''}">${hasKey ? 'Clave en Vault' : 'Sin clave'}</span>
         </div>
         <div class="account-meta">
           <span><strong>Usuario:</strong> ${escapeHtml(owner?.display_name || owner?.email || 'Sin asignar')}</span>
-          <span><strong>GitHub:</strong> ${escapeHtml(account.github_login || 'Sin definir')}</span>
-          <span><strong>Repositorio:</strong> ${escapeHtml(account.default_repository || 'Sin definir')}</span>
-          <span><strong>Publicación:</strong> ${account.auto_main ? 'directo en main' : 'Pull Request'}</span>
         </div>
+        ${hasKey ? `
+          <div class="repo-row">
+            <label class="repo-field">
+              <span>Repositorio</span>
+              <select data-action="repo" data-id="${escapeHtml(account.id)}">${repoOptions(account)}</select>
+            </label>
+            <button class="btn btn-sm" type="button" data-action="repos" data-id="${escapeHtml(account.id)}">Cargar repositorios</button>
+          </div>
+        ` : '<p class="hint">Guarda la clave en Vault para elegir el repositorio.</p>'}
+        <label class="switch-field">
+          <span class="switch-text">
+            <span class="switch-title">Publicar directo en main</span>
+            <span class="hint">Si está activo, el agente sube los cambios sin Pull Request.</span>
+          </span>
+          <input class="switch" type="checkbox" data-action="auto" data-id="${escapeHtml(account.id)}" ${account.auto_main ? 'checked' : ''} />
+        </label>
         <div class="row">
           <button class="btn btn-sm" type="button" data-action="edit" data-id="${escapeHtml(account.id)}">Editar</button>
-          <button class="btn btn-sm" type="button" data-action="test" data-id="${escapeHtml(account.id)}">Probar clave</button>
-          <a class="btn btn-sm btn-ghost" href="${GITHUB_SETTINGS_URL}" target="_blank" rel="noopener">Abrir OpenHands</a>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="sql" data-secret="${escapeHtml(secret)}">Copiar SQL de la clave</button>
         </div>
       </article>
     `);
@@ -214,38 +191,18 @@ function fillAccountForm(account) {
   editingId = account.id;
   clearErrors();
   nodes.accountId.value = account.id;
-  nodes.accountBase.value = account.base_url || DEFAULT_OH_BASE;
   nodes.accountLabel.value = account.label ?? '';
-  nodes.accountSlug.value = accountLabel(account);
-  nodes.accountSlug.readOnly = true;
-  nodes.accountGithub.value = account.github_login ?? '';
-  nodes.accountKey.value = '';
-  nodes.accountAuto.checked = Boolean(account.auto_main);
-  nodes.accountActive.checked = Boolean(account.is_active);
-  currentRepo = account.default_repository ?? '';
-  repos = [];
-  renderRepoOptions();
   renderOwners();
   nodes.accountOwner.value = account.owner_id ?? '';
-  nodes.repoHint.textContent = 'Pulsa “Cargar repositorios” para actualizar la lista.';
   nodes.accountForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function resetAccountForm() {
   editingId = null;
-  currentRepo = '';
-  repos = [];
   nodes.accountForm.reset();
   nodes.accountId.value = '';
-  nodes.accountBase.value = DEFAULT_OH_BASE;
-  nodes.accountSlug.readOnly = false;
-  nodes.accountActive.checked = true;
-  nodes.accountAuto.checked = false;
-  nodes.accountKey.value = '';
-  renderRepoOptions();
   renderOwners();
   if (ctx?.profile?.id) nodes.accountOwner.value = ctx.profile.id;
-  nodes.repoHint.textContent = 'Escribe la clave y pulsa “Cargar repositorios”; después elige el repo y guarda.';
   setError(nodes.accountError);
 }
 
@@ -259,64 +216,27 @@ function slugify(value) {
     .slice(0, 30);
 }
 
-function secretNameFor(slug) {
-  return `OH_KEY_${slug.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
-}
-
-async function fetchKey(accountId) {
-  const { data, error } = await AUTH.rpc('mt_account_key', { p_account_id: accountId });
-  if (error) throw error;
-  if (!data) throw new Error('La cuenta no tiene clave configurada.');
-  return data;
-}
-
-async function loadReposFor(account, keyOverride) {
-  setError(nodes.accountError);
-  nodes.loadRepos.disabled = true;
-  nodes.loadRepos.textContent = 'Cargando…';
-  try {
-    let key = keyOverride;
-    if (!key && account?.id) key = await fetchKey(account.id);
-    if (!key) {
-      throw new Error('Primero escribe o guarda la API key de esta cuenta.');
-    }
-    const client = new OhClient(
-      { id: account?.id ?? 'new', base_url: account?.base_url || nodes.accountBase.value || DEFAULT_OH_BASE },
-      async () => key,
-    );
-    const info = await client.gitInfo().catch(() => null);
-    if (info?.login && !nodes.accountGithub.value.trim()) {
-      nodes.accountGithub.value = info.login;
-    }
-    const data = await client.gitRepositories();
-    repos = (data?.items ?? [])
-      .slice()
-      .sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
-    renderRepoOptions();
-    nodes.repoHint.textContent = repos.length
-      ? `${repos.length} repositorios disponibles.`
-      : 'GitHub no devolvió repositorios. Revisa la conexión en OpenHands.';
-    if (!info?.login) {
-      nodes.repoHint.textContent = 'GitHub no está conectado en esta cuenta. Ábrelo en OpenHands y vuelve a intentar.';
-    }
-  } catch (error) {
-    nodes.repoHint.textContent = friendlyError(error, 'No se pudieron cargar los repositorios.');
-    toast(nodes.repoHint.textContent, { type: 'error' });
-  } finally {
-    nodes.loadRepos.disabled = false;
-    nodes.loadRepos.textContent = 'Cargar repositorios';
+function uniqueSlug(label) {
+  const base = slugify(label) || 'api';
+  let slug = base;
+  let index = 2;
+  while (accounts.some((account) => accountLabel(account) === slug)) {
+    slug = `${base.slice(0, 26)}-${index}`;
+    index += 1;
   }
+  return slug;
 }
 
-async function testAccount(account) {
-  try {
-    const key = await fetchKey(account.id);
-    const client = new OhClient(account, async () => key);
-    const me = await client.usersMe();
-    toast(`Clave válida${me?.email ? ` · ${me.email}` : ''}.`, { type: 'success' });
-  } catch (error) {
-    toast(friendlyError(error, 'La clave no funciona.'), { type: 'error' });
+function uniqueSecretName(slug) {
+  const base = `OH_KEY_${slug.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
+  const used = new Set([...secrets.values()]);
+  let name = base;
+  let index = 2;
+  while (used.has(name)) {
+    name = `${base}_${index}`;
+    index += 1;
   }
+  return name;
 }
 
 async function refresh() {
@@ -327,9 +247,9 @@ async function refresh() {
     accounts.map(async (account) => {
       try {
         const { data, error } = await AUTH.rpc('mt_account_has_key', { p_account_id: account.id });
-        return [account.id, error ? Boolean(secrets.get(account.id)) : Boolean(data)];
+        return [account.id, error ? false : Boolean(data)];
       } catch {
-        return [account.id, Boolean(secrets.get(account.id))];
+        return [account.id, false];
       }
     }),
   );
@@ -349,11 +269,10 @@ async function handleCreateUser(event) {
     const fullName = nodes.userName.value.trim();
     const email = nodes.userEmail.value.trim();
     const password = nodes.userPassword.value;
-    const role = nodes.userRole.value;
     if (!fullName || !email || password.length < 6) {
       throw new Error('Completa nombre, correo y una contraseña de al menos 6 caracteres.');
     }
-    await dbCreateUser({ email, password, full_name: fullName, role });
+    await dbCreateUser({ email, password, full_name: fullName });
     nodes.userForm.reset();
     toast('Usuario creado.', { type: 'success' });
     await refresh();
@@ -372,70 +291,69 @@ async function handleSaveAccount(event) {
   nodes.accountSubmit.textContent = 'Guardando…';
   try {
     const label = nodes.accountLabel.value.trim();
-    const slug = editingId ? nodes.accountSlug.value.trim() : slugify(nodes.accountSlug.value);
     const ownerId = nodes.accountOwner.value;
-    if (!label) throw new Error('El nombre visible es obligatorio.');
-    if (!slug || !/^[a-z0-9][a-z0-9-]{1,30}$/.test(slug)) {
-      throw new Error('El identificador debe tener entre 2 y 31 caracteres: minúsculas, números o guiones.');
-    }
-    if (!ownerId) throw new Error('Elige el usuario que verá esta cuenta.');
-    if (!editingId && accounts.some((account) => accountLabel(account) === slug)) {
-      throw new Error('Ya existe una cuenta con ese identificador.');
-    }
+    if (!label) throw new Error('El nombre de la API es obligatorio.');
+    if (!ownerId) throw new Error('Elige el usuario que usará esta API.');
 
-    const basePayload = {
-      label,
-      owner_id: ownerId,
-      github_login: nodes.accountGithub.value.trim() || null,
-      default_repository: nodes.accountRepo.value || null,
-      auto_main: nodes.accountAuto.checked,
-      is_active: nodes.accountActive.checked,
-      base_url: nodes.accountBase.value || DEFAULT_OH_BASE,
-    };
-    const secretName = editingId
-      ? secrets.get(editingId) || secretNameFor(slug)
-      : secretNameFor(slug);
-    const key = nodes.accountKey.value.trim();
-
-    if (key) {
-      const probe = new OhClient(
-        { id: editingId ?? 'new', base_url: nodes.accountBase.value || DEFAULT_OH_BASE },
-        async () => key,
-      );
-      await probe.usersMe();
-    }
-
-    let saved;
     if (editingId) {
-      saved = await dbUpdateAccount(editingId, { ...basePayload, vault_secret_name: secretName });
+      const existing = accounts.find((account) => account.id === editingId);
+      await dbUpdateAccount(editingId, {
+        label,
+        owner_id: ownerId,
+        base_url: existing?.base_url || DEFAULT_OH_BASE,
+      });
+      toast('API actualizada.', { type: 'success' });
     } else {
-      saved = await dbCreateAccount({ ...basePayload, slug, vault_secret_name: secretName });
+      const slug = uniqueSlug(label);
+      const secretName = uniqueSecretName(slug);
+      await dbCreateAccount({
+        label,
+        slug,
+        owner_id: ownerId,
+        vault_secret_name: secretName,
+        base_url: DEFAULT_OH_BASE,
+        auto_main: false,
+        is_active: true,
+      });
+      toast('API creada. Copia el SQL para guardar la clave en Supabase.', { type: 'success' });
     }
 
-    if (key) {
-      await dbSetSecret(secretName, key);
-      if (!basePayload.github_login) {
-        try {
-          const probe = new OhClient(saved, async () => key);
-          const info = await probe.gitInfo();
-          if (info?.login) {
-            saved = await dbUpdateAccount(saved.id, { github_login: info.login });
-          }
-        } catch {
-          // La cuenta ya está guardada; GitHub se puede completar luego.
-        }
-      }
-    }
-
-    toast(editingId ? 'Cuenta actualizada.' : 'Cuenta creada.', { type: 'success' });
     resetAccountForm();
     await refresh();
   } catch (error) {
-    setError(nodes.accountError, friendlyError(error, 'No se pudo guardar la cuenta.'));
+    setError(nodes.accountError, friendlyError(error, 'No se pudo guardar la API.'));
   } finally {
     nodes.accountSubmit.disabled = false;
-    nodes.accountSubmit.textContent = 'Guardar cuenta';
+    nodes.accountSubmit.textContent = 'Guardar API';
   }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('SQL copiado.', { type: 'success' });
+  } catch {
+    window.prompt('Copia el SQL y pégalo en Supabase:', text);
+  }
+}
+
+function copySecretSql(secretName) {
+  if (!secretName) {
+    toast('Esta API no tiene nombre de secreto.', { type: 'error' });
+    return;
+  }
+  const safe = secretName.replace(/'/g, "''");
+  const sql = `-- Primera vez
+select vault.create_secret('PEGA_LA_API_AQUI', '${safe}', 'OpenHands');
+
+-- Si ya existe y quieres cambiarla
+select vault.update_secret(
+  (select id from vault.secrets where name = '${safe}'),
+  'PEGA_LA_API_AQUI',
+  '${safe}',
+  'OpenHands'
+);`;
+  copyText(sql);
 }
 
 async function handleAccountAction(event) {
@@ -445,10 +363,70 @@ async function handleAccountAction(event) {
   if (!account) return;
   if (button.dataset.action === 'edit') {
     fillAccountForm(account);
-  } else if (button.dataset.action === 'test') {
-    button.disabled = true;
-    await testAccount(account);
-    button.disabled = false;
+  } else if (button.dataset.action === 'sql') {
+    copySecretSql(button.dataset.secret);
+  } else if (button.dataset.action === 'repos') {
+    await loadReposForAccount(account);
+  }
+}
+
+async function loadReposForAccount(account) {
+  if (!keyStatus.get(account.id)) {
+    toast('Guarda primero la clave en Vault.', { type: 'error' });
+    return;
+  }
+  try {
+    const client = new OhClient(account, createKeyLoader(account));
+    const data = await client.gitRepositories();
+    const items = data?.items ?? [];
+    reposByAccount.set(account.id, items);
+    renderAccounts();
+    toast(
+      items.length
+        ? 'Repositorios cargados.'
+        : 'Esta API no tiene repositorios. Conecta GitHub en OpenHands.',
+      { type: items.length ? 'success' : 'error' },
+    );
+  } catch (error) {
+    toast(friendlyError(error, 'No se pudieron cargar los repositorios.'), { type: 'error' });
+  }
+}
+
+async function handleRepoChange(event) {
+  const select = event.target.closest('select[data-action="repo"]');
+  if (!select) return;
+  const account = accounts.find((item) => item.id === select.dataset.id);
+  if (!account) return;
+  const value = select.value || null;
+  if (value === account.default_repository) return;
+  select.disabled = true;
+  try {
+    await dbUpdateAccount(account.id, { default_repository: value });
+    toast(value ? 'Repositorio guardado.' : 'Repositorio quitado.', { type: 'success' });
+    await refresh();
+  } catch (error) {
+    select.disabled = false;
+    select.value = account.default_repository ?? '';
+    toast(friendlyError(error, 'No se pudo guardar el repositorio.'), { type: 'error' });
+  }
+}
+
+async function handleAutoChange(event) {
+  const input = event.target.closest('input[data-action="auto"]');
+  if (!input) return;
+  const account = accounts.find((item) => item.id === input.dataset.id);
+  if (!account) return;
+  const next = input.checked;
+  input.disabled = true;
+  try {
+    await dbUpdateAccount(account.id, { auto_main: next });
+    toast(next ? 'Publicará directo en main.' : 'Publicará con Pull Request.', { type: 'success' });
+    await refresh();
+  } catch (error) {
+    input.checked = !next;
+    toast(friendlyError(error, 'No se pudo cambiar la publicación.'), { type: 'error' });
+  } finally {
+    input.disabled = false;
   }
 }
 
@@ -457,10 +435,19 @@ function bind() {
   nodes.accountForm.addEventListener('submit', handleSaveAccount);
   nodes.accountReset.addEventListener('click', resetAccountForm);
   nodes.accountList.addEventListener('click', handleAccountAction);
-  nodes.loadRepos.addEventListener('click', () => {
-    const account = editingId ? accounts.find((item) => item.id === editingId) : null;
-    loadReposFor(account, nodes.accountKey.value.trim() || null);
+  nodes.accountsRefresh.addEventListener('click', async () => {
+    nodes.accountsRefresh.disabled = true;
+    try {
+      await refresh();
+      toast('Datos actualizados.', { type: 'success' });
+    } catch (error) {
+      toast(friendlyError(error, 'No se pudo actualizar.'), { type: 'error' });
+    } finally {
+      nodes.accountsRefresh.disabled = false;
+    }
   });
+  nodes.accountList.addEventListener('change', handleAutoChange);
+  nodes.accountList.addEventListener('change', handleRepoChange);
   nodes.logout.addEventListener('click', async () => {
     await signOut();
     location.replace('login.html');
@@ -486,8 +473,8 @@ async function boot() {
         <div class="page-center">
           <div class="card fatal-card">
             <div class="auth-brand">MenutechIA</div>
-            <h1>Solo para superadmin</h1>
-            <p class="muted">Esta página configura usuarios, roles y claves.</p>
+            <h1>Esta página es privada</h1>
+            <p class="muted">Solo la persona que administra la cuenta puede entrar aquí.</p>
             <a class="btn btn-primary" href="index.html">Volver al chat</a>
           </div>
         </div>`;

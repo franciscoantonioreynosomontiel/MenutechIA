@@ -3,7 +3,6 @@ import {
   MAIN_REQUEST,
   OhClient,
   PR_REQUEST,
-  ROLE_LABELS,
   RUNNING,
   START_LABELS,
   SYNC_DELAY,
@@ -61,7 +60,6 @@ const nodes = {
   accountSelect: document.getElementById('account-select'),
   accountPill: document.getElementById('account-pill'),
   userEmail: document.getElementById('user-email'),
-  userRole: document.getElementById('user-role'),
   configLink: document.getElementById('config-link'),
   logout: document.getElementById('logout'),
   newConversation: document.getElementById('new-conversation'),
@@ -73,6 +71,7 @@ const nodes = {
   status: document.getElementById('run-status'),
   scroll: document.getElementById('chat-scroll'),
   messages: document.getElementById('messages'),
+  topbar: document.querySelector('.topbar'),
   composer: document.getElementById('composer'),
   composerForm: document.getElementById('composer-form'),
   readonlyBar: document.getElementById('readonly-bar'),
@@ -118,25 +117,33 @@ function renderAccountSelector() {
   for (const account of state.accounts) {
     const option = document.createElement('option');
     option.value = account.id;
-    option.textContent = accountLabel(account);
+    option.textContent = accountName(account);
     nodes.accountSelect.append(option);
   }
   nodes.accountSelect.disabled = !state.accounts.length;
   if (state.account) nodes.accountSelect.value = state.account.id;
 }
 
+function accountName(account) {
+  return account?.label || accountLabel(account);
+}
+
 function renderUserChip() {
   nodes.userEmail.textContent = state.ctx?.profile?.email ?? '';
-  nodes.userRole.textContent = ROLE_LABELS[state.ctx?.profile?.role] ?? state.ctx?.profile?.role ?? '';
   nodes.configLink.classList.toggle('hidden', !isSuperadmin(state.ctx?.profile));
 }
 
 function renderHeader() {
   const conversation = state.conversation;
+  nodes.topbar.classList.toggle('hidden', !conversation);
   nodes.title.textContent = conversation?.title || '';
   document.title = conversation?.title || 'Chat · MenutechIA';
-  nodes.accountPill.classList.toggle('hidden', !state.account);
-  nodes.accountPill.textContent = state.account ? accountLabel(state.account) : '';
+  const showAccountBox =
+    isSuperadmin(state.ctx?.profile) ||
+    isAdmin(state.ctx?.profile) ||
+    state.accounts.length > 1;
+  nodes.accountPill.classList.toggle('hidden', !state.account || showAccountBox);
+  nodes.accountPill.textContent = state.account ? accountName(state.account) : '';
   nodes.readonlyBadge.classList.toggle('hidden', !isReadonly());
   nodes.autoBadge.classList.toggle(
     'hidden',
@@ -203,12 +210,12 @@ function renderWelcome() {
   }
   if (!state.account) {
     renderNotice(
-      'Sin cuenta de OpenHands',
+      'Sin API de OpenHands',
       isAdmin(state.ctx?.profile)
-        ? 'Aún no hay cuentas de devs visibles. Cuando un dev tenga su cuenta, aparecerá aquí en solo lectura.'
+        ? 'No hay cuentas para mostrar.'
         : isSuperadmin(state.ctx?.profile)
-          ? 'Crea las cuentas en Configuración, asígnalas y guarda sus claves.'
-          : 'Pide al superadmin que asigne una cuenta de OpenHands a tu usuario.',
+          ? 'Crea una API en Configuración y asígnala a tu usuario.'
+          : 'Pide acceso a la persona que administra la cuenta.',
       isSuperadmin(state.ctx?.profile)
         ? { href: 'configuracion.html', label: 'Abrir Configuración' }
         : null,
@@ -218,7 +225,7 @@ function renderWelcome() {
   if (isReadonly()) {
     renderNotice(
       'Solo lectura',
-      'Elige una conversación de este dev en la lista para ver su actividad. No puedes enviar mensajes ni ver sus claves.',
+      'Elige una conversación para ver la actividad. No puedes enviar mensajes.',
     );
     return;
   }
@@ -226,8 +233,8 @@ function renderWelcome() {
     renderNotice(
       'Cuenta sin clave',
       isSuperadmin(state.ctx?.profile)
-        ? 'Esta cuenta no tiene una clave válida de OpenHands. Revísala en Configuración.'
-        : 'El superadmin aún no configuró la clave de OpenHands para tu cuenta.',
+        ? 'Esta cuenta no tiene la clave de OpenHands. Añádela en Supabase Vault.'
+        : 'La cuenta todavía no está lista. Pide acceso a la persona que administra.',
       configActionForSuperadmin(),
     );
     return;
@@ -236,8 +243,8 @@ function renderWelcome() {
     renderNotice(
       'Falta el repositorio',
       isSuperadmin(state.ctx?.profile)
-        ? 'Configura el repositorio por defecto de esta cuenta en Configuración.'
-        : 'El superadmin todavía no eligió el repositorio de tu cuenta.',
+        ? 'Elige el repositorio de esta API en Configuración.'
+        : 'Pide a quien administra la cuenta que elija el repositorio.',
       configActionForSuperadmin(),
     );
     return;
@@ -246,7 +253,7 @@ function renderWelcome() {
   const section = el(`
     <section class="welcome">
       <h2>¿Qué quieres resolver hoy?</h2>
-      <p>Cuéntame el problema o la mejora. Yo trabajo en el repositorio y al terminar te resumo lo que hice.</p>
+      <p>Cuéntame el problema o la mejora. Yo trabajo en el proyecto y al terminar te resumo lo que hice.</p>
       <div class="suggestions">
         <button class="suggestion" type="button">Revisa el proyecto y dime qué mejorarías</button>
         <button class="suggestion" type="button">Corrige este error que te voy a contar</button>
@@ -321,7 +328,7 @@ function renderEvents() {
     else if (isReadonly()) {
       renderNotice(
         'Sin mensajes sincronizados',
-        'Este dev aún no abrió esta conversación en la app. Cuando lo haga, verás aquí el resumen limpio.',
+        'Esta persona aún no abrió esta conversación en la app. Cuando lo haga, verás aquí el resumen limpio.',
       );
     } else renderWelcome();
   }
@@ -383,7 +390,7 @@ function updateComposer() {
   nodes.composerStatus.textContent = !state.keyReady
     ? 'Falta la clave de esta cuenta'
     : !hasRepo
-      ? 'Falta el repositorio por defecto'
+      ? 'Falta el repositorio'
       : busy
         ? 'Trabajando…'
         : '';
@@ -556,7 +563,7 @@ function startPolling() {
 
 function buildSystemSuffix() {
   const base =
-    'Responde siempre en español, con un tono natural y cercano. Al terminar una tarea, cuenta en pocas líneas qué hiciste y el resultado. No muestres salidas de terminal, bloques de código, rutas del repositorio ni detalles internos del entorno.';
+    'Responde siempre en español, con un tono natural y cercano. Al terminar una tarea, cuenta en pocas líneas qué hiciste y el resultado. No muestres salidas de terminal, bloques de código, rutas ni nombres del repositorio, ni detalles internos del entorno; di "el proyecto".';
   if (state.account?.auto_main) {
     return `${base} Al terminar, haz commit de los cambios y súbelos directamente a la rama principal con git push origin HEAD:main (usa master si es la rama principal). No crees ramas nuevas ni Pull Requests.`;
   }
@@ -579,7 +586,7 @@ async function waitForConversation(taskId) {
 async function startNewConversation(text) {
   if (!state.client || isReadonly()) return;
   if (!state.account?.default_repository) {
-    state.notice = 'Falta el repositorio por defecto de esta cuenta.';
+    state.notice = 'Falta el repositorio de esta API.';
     renderEvents();
     updateComposer();
     return;
@@ -677,7 +684,7 @@ async function sendPrompt() {
     return;
   }
   if (!state.account?.default_repository) {
-    toast('Falta el repositorio por defecto. Configúralo antes de escribir.', { type: 'error' });
+    toast('Falta el repositorio. Pídelo a quien administra la cuenta.', { type: 'error' });
     return;
   }
   const text = nodes.prompt.value.trim();
@@ -789,11 +796,6 @@ async function applyAccount(account) {
   updateComposer();
 
   if (!account) {
-    state.notice = isSuperadmin(state.ctx?.profile)
-      ? 'No hay cuentas de OpenHands creadas. Crea la primera en Configuración.'
-      : isAdmin(state.ctx?.profile)
-        ? 'No hay cuentas de devs visibles.'
-        : 'Tu usuario aún no tiene una cuenta de OpenHands asignada. Pídesela al superadmin.';
     renderEvents();
     updateComposer();
     return;
