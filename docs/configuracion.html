@@ -25,18 +25,24 @@
     <main class="page-main">
       <div class="page-title">
         <h1>Configuración</h1>
-        <p class="muted">Crea usuarios y asigna una API de OpenHands a cada uno.</p>
+        <p class="muted">
+          Crea la persona, crea su API y deja la clave y el repositorio listos.
+          El chat solo mostrará las conversaciones.
+        </p>
       </div>
 
       <section class="card">
         <div class="card-head">
-          <div>
-            <h2>Usuarios</h2>
-            <p class="hint">Crea la persona y asígnale una API en la sección de abajo.</p>
+          <div class="section-heading">
+            <span class="step-badge">1</span>
+            <div>
+              <h2>Usuarios</h2>
+              <p class="hint">Crea la persona que va a usar el chat.</p>
+            </div>
           </div>
         </div>
 
-        <form id="user-form" class="form-grid">
+        <form id="user-form" class="form-grid form-grid-3">
           <div class="field">
             <label for="user-name">Nombre</label>
             <input id="user-name" placeholder="Nombre" autocomplete="off" required />
@@ -66,15 +72,23 @@
 
       <section class="card">
         <div class="card-head">
-          <div>
-            <h2>APIs de OpenHands</h2>
-            <p class="hint">
-              Crea una API, asígnala a un usuario y guarda su clave en Supabase Vault.
-              Después elige su repositorio en la tarjeta. La clave no se escribe en esta página.
-            </p>
+          <div class="section-heading">
+            <span class="step-badge">2</span>
+            <div>
+              <h2>APIs de OpenHands</h2>
+              <p class="hint">Crea una API por persona. La clave se guarda cifrada y no se vuelve a mostrar.</p>
+            </div>
           </div>
           <button class="btn btn-sm btn-ghost" id="accounts-refresh" type="button">Actualizar</button>
         </div>
+
+        <details class="help">
+          <summary>¿Cómo consigo la clave de OpenHands?</summary>
+          <p>
+            Entra en <a href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">OpenHands → Settings</a>,
+            crea una API key y pégala en la tarjeta de la API. No tienes que escribir SQL ni tocar Supabase.
+          </p>
+        </details>
 
         <form id="account-form" class="form-grid">
           <input id="account-id" type="hidden" />

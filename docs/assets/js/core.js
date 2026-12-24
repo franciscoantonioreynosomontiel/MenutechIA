@@ -328,6 +328,11 @@ export async function dbUpdateAccount(id, payload) {
   return data;
 }
 
+export async function dbSetSecret(name, secret) {
+  const { error } = await AUTH.rpc('mt_set_secret', { p_name: name, p_secret: secret });
+  if (error) throw error;
+}
+
 export async function dbCreateUser({ email, password, full_name }) {
   const { data, error } = await AUTH.functions.invoke('create-user', {
     body: { email, password, full_name },

@@ -66,13 +66,13 @@ La interfaz no tiene registro público; desactiva **Allow new users to sign up**
 Entra en **Configuración → APIs de OpenHands**:
 
 1. Escribe el nombre de la API y elige el usuario.
-2. Guarda. La tarjeta muestra el nombre del secreto, por ejemplo
-   `OH_KEY_CUENTA_DE_ANA`.
-3. Pulsa **Copiar SQL de la clave**.
-4. En **SQL Editor**, cambia `PEGA_LA_API_AQUI` por la API key y ejecuta.
-5. Vuelve a Configuración y actualiza: debe decir **Clave en Vault**.
+2. Guarda. Aparece una tarjeta con el estado **Falta clave**.
+3. Pega la API key en **Clave de OpenHands** y pulsa **Guardar clave**.
+4. La tarjeta pasa a **Clave guardada**. La clave queda cifrada en Vault.
 
-La API key no se escribe en la interfaz. También puedes usar SQL directamente:
+La clave se envía a `mt_set_secret`, que solo puede ejecutar el administrador. No
+se guarda en `localStorage` ni se vuelve a mostrar. Opcional (avanzado), puedes
+usar SQL directamente:
 
 ```sql
 select vault.create_secret('API_KEY_DE_OPENHANDS', 'OH_KEY_CUENTA_DE_ANA', 'OpenHands');
@@ -127,7 +127,7 @@ Para una API nueva:
 
 1. Crea el usuario en Configuración (o en Authentication).
 2. En Configuración, pulsa **Nueva API**, escribe el nombre y elige el usuario.
-3. Copia el SQL de la clave, pégalo en SQL Editor y ejecútalo con la API key.
+3. Pega la clave en la tarjeta y pulsa **Guardar clave**.
 4. Conecta GitHub en OpenHands.
 
 Para quitar una API, desactívala con `is_active = false` antes de borrarla. Así deja

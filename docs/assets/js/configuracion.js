@@ -7,6 +7,7 @@ import {
   createKeyLoader,
   dbCreateAccount,
   dbCreateUser,
+  dbSetSecret,
   dbUpdateAccount,
   el,
   escapeHtml,
@@ -51,6 +52,7 @@ let secrets = new Map();
 let keyStatus = new Map();
 let editingId = null;
 const reposByAccount = new Map();
+const keyEdit = new Set();
 
 function setError(node, message = '') {
   node.textContent = message;
@@ -138,6 +140,38 @@ function repoOptions(account) {
   ].join('');
 }
 
+function accountStatus(account, hasKey) {
+  if (!hasKey) return { label: 'Falta clave', className: 'is-warn' };
+  if (!account.default_repository) return { label: 'Falta repositorio', className: 'is-warn' };
+  return { label: 'Lista', className: 'is-ok' };
+}
+
+function keyBlock(account, hasKey, editingKey) {
+  const id = escapeHtml(account.id);
+  if (hasKey && !editingKey) {
+    return `
+      <div class="key-saved">
+        <span class="pill is-ok">Clave guardada</span>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="change-key" data-id="${id}">Cambiar</button>
+      </div>`;
+  }
+
+  const label = hasKey ? 'Nueva clave' : 'Clave de OpenHands';
+  const placeholder = hasKey ? 'Pega la nueva clave' : 'Pega la API key de OpenHands';
+  const cancel = hasKey
+    ? `<button class="btn btn-sm btn-ghost" type="button" data-action="cancel-key" data-id="${id}">Cancelar</button>`
+    : '';
+  return `
+    <div class="key-row">
+      <label class="key-field">
+        <span>${label}</span>
+        <input type="password" data-action="key" data-id="${id}" placeholder="${placeholder}" autocomplete="new-password" spellcheck="false" />
+      </label>
+      <button class="btn btn-sm btn-primary" type="button" data-action="save-key" data-id="${id}">Guardar clave</button>
+      ${cancel}
+    </div>`;
+}
+
 function renderAccounts() {
   nodes.accountList.innerHTML = '';
   if (!accounts.length) {
@@ -148,28 +182,29 @@ function renderAccounts() {
   for (const account of accounts) {
     const owner = ownerOf(account, profiles);
     const hasKey = Boolean(keyStatus.get(account.id));
-    const secret = secretNameOf(account);
+    const status = accountStatus(account, hasKey);
+    const repoBlock = hasKey
+      ? `
+        <div class="repo-row">
+          <label class="repo-field">
+            <span>Repositorio</span>
+            <select data-action="repo" data-id="${escapeHtml(account.id)}">${repoOptions(account)}</select>
+          </label>
+          <button class="btn btn-sm" type="button" data-action="repos" data-id="${escapeHtml(account.id)}">Cargar repositorios</button>
+        </div>`
+      : '<p class="hint">Guarda la clave para cargar el repositorio.</p>';
+
     const card = el(`
       <article class="account-card">
         <div class="account-top">
           <div>
             <div class="account-name">${escapeHtml(account.label || accountLabel(account))}</div>
-            <div class="account-secret">Secreto: ${escapeHtml(secret || 'sin nombre')}</div>
+            <div class="account-owner">Usuario: ${escapeHtml(owner?.display_name || owner?.email || 'Sin asignar')}</div>
           </div>
-          <span class="pill ${hasKey ? 'is-ok' : ''}">${hasKey ? 'Clave en Vault' : 'Sin clave'}</span>
+          <span class="pill ${status.className}">${status.label}</span>
         </div>
-        <div class="account-meta">
-          <span><strong>Usuario:</strong> ${escapeHtml(owner?.display_name || owner?.email || 'Sin asignar')}</span>
-        </div>
-        ${hasKey ? `
-          <div class="repo-row">
-            <label class="repo-field">
-              <span>Repositorio</span>
-              <select data-action="repo" data-id="${escapeHtml(account.id)}">${repoOptions(account)}</select>
-            </label>
-            <button class="btn btn-sm" type="button" data-action="repos" data-id="${escapeHtml(account.id)}">Cargar repositorios</button>
-          </div>
-        ` : '<p class="hint">Guarda la clave en Vault para elegir el repositorio.</p>'}
+        ${keyBlock(account, hasKey, keyEdit.has(account.id))}
+        ${repoBlock}
         <label class="switch-field">
           <span class="switch-text">
             <span class="switch-title">Publicar directo en main</span>
@@ -179,7 +214,6 @@ function renderAccounts() {
         </label>
         <div class="row">
           <button class="btn btn-sm" type="button" data-action="edit" data-id="${escapeHtml(account.id)}">Editar</button>
-          <button class="btn btn-sm btn-ghost" type="button" data-action="sql" data-secret="${escapeHtml(secret)}">Copiar SQL de la clave</button>
         </div>
       </article>
     `);
@@ -199,6 +233,7 @@ function fillAccountForm(account) {
 
 function resetAccountForm() {
   editingId = null;
+  keyEdit.clear();
   nodes.accountForm.reset();
   nodes.accountId.value = '';
   renderOwners();
@@ -220,7 +255,7 @@ function uniqueSlug(label) {
   const base = slugify(label) || 'api';
   let slug = base;
   let index = 2;
-  while (accounts.some((account) => accountLabel(account) === slug)) {
+  while (accounts.some((account) => account.slug === slug)) {
     slug = `${base.slice(0, 26)}-${index}`;
     index += 1;
   }
@@ -315,7 +350,7 @@ async function handleSaveAccount(event) {
         auto_main: false,
         is_active: true,
       });
-      toast('API creada. Copia el SQL para guardar la clave en Supabase.', { type: 'success' });
+      toast('API creada. Ahora guarda su clave.', { type: 'success' });
     }
 
     resetAccountForm();
@@ -328,32 +363,41 @@ async function handleSaveAccount(event) {
   }
 }
 
-async function copyText(text) {
+async function saveAccountKey(account, input, button) {
+  const value = input.value.trim();
+  if (!value) {
+    toast('Pega la clave de OpenHands.', { type: 'error' });
+    input.focus();
+    return;
+  }
+  const secretName = secretNameOf(account);
+  if (!secretName) {
+    toast('Esta API no tiene nombre de clave. Edítala y guarda de nuevo.', { type: 'error' });
+    return;
+  }
+  input.disabled = true;
+  button.disabled = true;
+  button.textContent = 'Guardando…';
   try {
-    await navigator.clipboard.writeText(text);
-    toast('SQL copiado.', { type: 'success' });
-  } catch {
-    window.prompt('Copia el SQL y pégalo en Supabase:', text);
+    await dbSetSecret(secretName, value);
+    keyEdit.delete(account.id);
+    input.value = '';
+    await refresh();
+    toast('Clave guardada.', { type: 'success' });
+  } catch (error) {
+    input.disabled = false;
+    button.disabled = false;
+    button.textContent = 'Guardar clave';
+    toast(friendlyError(error, 'No se pudo guardar la clave.'), { type: 'error' });
   }
 }
 
-function copySecretSql(secretName) {
-  if (!secretName) {
-    toast('Esta API no tiene nombre de secreto.', { type: 'error' });
-    return;
-  }
-  const safe = secretName.replace(/'/g, "''");
-  const sql = `-- Primera vez
-select vault.create_secret('PEGA_LA_API_AQUI', '${safe}', 'OpenHands');
-
--- Si ya existe y quieres cambiarla
-select vault.update_secret(
-  (select id from vault.secrets where name = '${safe}'),
-  'PEGA_LA_API_AQUI',
-  '${safe}',
-  'OpenHands'
-);`;
-  copyText(sql);
+function focusKeyInput(accountId) {
+  requestAnimationFrame(() => {
+    const input = [...document.querySelectorAll('input[data-action="key"]')]
+      .find((node) => node.dataset.id === accountId);
+    input?.focus();
+  });
 }
 
 async function handleAccountAction(event) {
@@ -363,16 +407,24 @@ async function handleAccountAction(event) {
   if (!account) return;
   if (button.dataset.action === 'edit') {
     fillAccountForm(account);
-  } else if (button.dataset.action === 'sql') {
-    copySecretSql(button.dataset.secret);
   } else if (button.dataset.action === 'repos') {
     await loadReposForAccount(account);
+  } else if (button.dataset.action === 'change-key') {
+    keyEdit.add(account.id);
+    renderAccounts();
+    focusKeyInput(account.id);
+  } else if (button.dataset.action === 'cancel-key') {
+    keyEdit.delete(account.id);
+    renderAccounts();
+  } else if (button.dataset.action === 'save-key') {
+    const input = button.closest('.account-card')?.querySelector('input[data-action="key"]');
+    if (input) await saveAccountKey(account, input, button);
   }
 }
 
 async function loadReposForAccount(account) {
   if (!keyStatus.get(account.id)) {
-    toast('Guarda primero la clave en Vault.', { type: 'error' });
+    toast('Guarda primero la clave de esta API.', { type: 'error' });
     return;
   }
   try {
@@ -430,11 +482,20 @@ async function handleAutoChange(event) {
   }
 }
 
+function handleKeyEnter(event) {
+  if (event.key !== 'Enter') return;
+  const input = event.target.closest('input[data-action="key"]');
+  if (!input) return;
+  event.preventDefault();
+  input.closest('.account-card')?.querySelector('button[data-action="save-key"]')?.click();
+}
+
 function bind() {
   nodes.userForm.addEventListener('submit', handleCreateUser);
   nodes.accountForm.addEventListener('submit', handleSaveAccount);
   nodes.accountReset.addEventListener('click', resetAccountForm);
   nodes.accountList.addEventListener('click', handleAccountAction);
+  nodes.accountList.addEventListener('keydown', handleKeyEnter);
   nodes.accountsRefresh.addEventListener('click', async () => {
     nodes.accountsRefresh.disabled = true;
     try {

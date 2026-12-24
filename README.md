@@ -44,8 +44,8 @@ Supabase
    └─ Edge Function opcional: create-user
 ```
 
-- Las claves **no se escriben en la interfaz**, no se guardan en el navegador y no
-  están en una tabla legible por el cliente. Viven en **Supabase Vault**.
+- La clave se pega una vez en Configuración. No se guarda en `localStorage`, no se
+  vuelve a mostrar y vive cifrada en **Supabase Vault**.
 - Cada usuario solo puede pedir la clave de su API. Quien administra puede pedir
   las de todas.
 - Para que quien administra vea el trabajo de un usuario sin recibir su clave, el
@@ -96,27 +96,30 @@ to sign up** en **Authentication → Providers → Email**.
 
 Entra como administrador → **Configuración → APIs de OpenHands**:
 
-1. Escribe un nombre real para la API y elige el usuario asignado.
-2. Guarda. La tarjeta muestra el nombre del secreto, por ejemplo
-   `OH_KEY_CUENTA_DE_ANA`.
-3. Pulsa **Copiar SQL de la clave**.
-4. En **Supabase → SQL Editor**, pega el SQL, cambia `PEGA_LA_API_AQUI` por la API
-   key de OpenHands y ejecútalo.
-5. Vuelve a Configuración y pulsa **Actualizar**. La tarjeta debe decir
-   **Clave en Vault**.
+1. Escribe un nombre para la API y elige el usuario asignado.
+2. Guarda. Aparece una tarjeta con el estado **Falta clave**.
+3. Pega la API key de OpenHands en **Clave de OpenHands** y pulsa **Guardar clave**.
+4. La tarjeta pasa a **Clave guardada**. Desde ahí puedes cambiarla cuando quieras.
 
-La API key nunca pasa por el formulario ni por el navegador de otro usuario.
+No hay que copiar SQL ni entrar al SQL Editor. La clave se envía a una función de
+Supabase que solo puede ejecutar quien administra y se guarda cifrada en Vault.
 
-También puedes guardar o rotar claves directamente:
+### ¿Por qué Vault y no Edge Function secrets?
+
+Los *secrets* de una Edge Function son variables fijas del despliegue: se cambian
+en el panel de Supabase y no desde Configuración. Para tres APIs distintas, rotación
+y permisos por usuario, Vault guarda cada clave cifrada y la interfaz solo pide
+pegarla. Si se usaran secrets, habría que poner un proxy que reenviara todas las
+llamadas a OpenHands y volver a desplegar por cada clave.
+
+Opcional (avanzado): también puedes guardar o rotar claves directamente con SQL:
 
 ```sql
--- Primera vez
 select vault.create_secret('API_KEY_DE_OPENHANDS', 'OH_KEY_CUENTA_DE_ANA', 'OpenHands');
 
--- Si ya existe
 select vault.update_secret(
   (select id from vault.secrets where name = 'OH_KEY_CUENTA_DE_ANA'),
-  'API_KEY_DE_OPENHANDS',
+  'NUEVA_API_KEY',
   'OH_KEY_CUENTA_DE_ANA',
   'OpenHands'
 );
@@ -232,8 +235,8 @@ Cada llamada se hace desde el navegador con la clave de la API seleccionada:
   URL Configuration, pon la URL de GitHub Pages en **Site URL** y en **Redirect
   URLs** (por ejemplo `https://usuario.github.io/MenutechIA/` y
   `https://usuario.github.io/MenutechIA/login.html`). Vuelve a enviar el correo.
-- **“Cuenta sin clave”**: guarda la API en Vault con el SQL que muestra la tarjeta
-  de Configuración.
+- **“Cuenta sin clave”**: en Configuración, pega la clave en la tarjeta de la API
+  y pulsa **Guardar clave**.
 - **“Falta el repositorio”**: en Configuración, pulsa **Cargar repositorios** y elige uno.
 - **“La función para crear usuarios no está desplegada”**: despliega
   `create-user` o crea el usuario en Authentication.

@@ -83,9 +83,9 @@ Funciones clave:
 6. El navegador del usuario sincroniza un espejo limpio de mensajes para que el
    perfil de solo lectura vea la actividad sin recibir la clave.
 7. Configuración tiene dos secciones: **Usuarios** (nombre, correo, contraseña) y
-   **APIs de OpenHands** (nombre, usuario asignado, repositorio, modo automático).
-   No hay campo de API key: la tarjeta genera el nombre del secreto y un SQL para
-   pegarlo en Supabase SQL Editor. Los repositorios se cargan desde la tarjeta.
+   **APIs de OpenHands** (nombre, usuario asignado, clave, repositorio y modo
+   automático). La clave se pega en la tarjeta y se guarda con `mt_set_secret`; no
+   hay SQL visible. Los repositorios se cargan desde la tarjeta.
 8. Al terminar, `Crear Pull Request` o `Publicar en main` envían un mensaje normal.
    El modo automático añade `system_message_suffix` para push a main.
 
@@ -104,10 +104,10 @@ Funciones clave:
 
 ## Reglas
 
-- No volver a guardar claves de OpenHands en `localStorage`, en un formulario ni en
-  una tabla legible por el cliente. Deben ir a Vault.
-- No pedir la API key en Configuración. Se guarda con el SQL que muestra la tarjeta
-  o con `vault.create_secret`/`vault.update_secret`.
+- No volver a guardar claves de OpenHands en `localStorage` ni mostrarlas después.
+  Se pegan en Configuración y se envían a `mt_set_secret` (Vault).
+- No mostrar “Vault”, SQL ni nombres internos de secretos en la interfaz. El campo
+  se llama **Clave de OpenHands**.
 - No mostrar roles, slugs, IDs internos, rutas del repositorio ni terminal en la
   interfaz. La API se muestra por `label`.
 - El chat no muestra ni pide repositorios. Se elige en Configuración y se guarda en
@@ -159,8 +159,8 @@ node test.mjs
    local gitignored). La plantilla ya no crea usuarios ni APIs de ejemplo.
 3. Crear usuarios desde Configuración con `create-user` desplegada, o desde
    Authentication.
-4. Crear APIs en Configuración con nombres reales, asignar usuario, copiar el SQL
-   de la clave y ejecutarlo en Supabase SQL Editor.
+4. Crear APIs en Configuración con nombres reales, asignar usuario, pegar la clave
+   en la tarjeta y pulsar **Guardar clave**.
 5. Conectar GitHub dentro de cada API de OpenHands. En Configuración, pulsar
    **Cargar repositorios** y elegir uno. El chat no muestra repositorios.
 
