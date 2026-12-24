@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Configuración · MenutechIA</title>
-    <meta name="description" content="Usuarios y APIs de OpenHands" />
+    <meta name="description" content="Usuarios y cuentas de OpenHands" />
     <meta name="theme-color" content="#faf7f2" />
     <link rel="stylesheet" href="assets/styles.css" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
@@ -26,8 +26,8 @@
       <div class="page-title">
         <h1>Configuración</h1>
         <p class="muted">
-          Crea la persona, crea su API y deja la clave y el repositorio listos.
-          El chat solo mostrará las conversaciones.
+          Crea la persona y deja listas sus cuentas de OpenHands. El chat solo
+          mostrará las conversaciones.
         </p>
       </div>
 
@@ -75,8 +75,8 @@
           <div class="section-heading">
             <span class="step-badge">2</span>
             <div>
-              <h2>APIs de OpenHands</h2>
-              <p class="hint">Crea una API por persona. La clave se guarda cifrada y no se vuelve a mostrar.</p>
+              <h2>Cuentas de OpenHands</h2>
+              <p class="hint">Cada cuenta tiene su clave, su usuario y su GitHub. El repositorio se puede cambiar desde el chat.</p>
             </div>
           </div>
           <button class="btn btn-sm btn-ghost" id="accounts-refresh" type="button">Actualizar</button>
@@ -86,28 +86,9 @@
           <summary>¿Cómo consigo la clave de OpenHands?</summary>
           <p>
             Entra en <a href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">OpenHands → Settings</a>,
-            crea una API key y pégala en la tarjeta de la API. No tienes que escribir SQL ni tocar Supabase.
+            crea una API key y pégala en la tarjeta de la cuenta. No tienes que escribir SQL ni tocar Supabase.
           </p>
         </details>
-
-        <form id="account-form" class="form-grid">
-          <input id="account-id" type="hidden" />
-
-          <div class="field">
-            <label for="account-label">Nombre de la API</label>
-            <input id="account-label" placeholder="Ej. Cuenta de Ana" required />
-          </div>
-          <div class="field">
-            <label for="account-owner">Usuario asignado</label>
-            <select id="account-owner" required></select>
-          </div>
-
-          <div class="form-actions field-wide">
-            <button class="btn btn-primary" id="account-submit" type="submit">Guardar API</button>
-            <button class="btn btn-ghost" id="account-reset" type="button">Nueva API</button>
-          </div>
-        </form>
-        <div class="form-error hidden" id="account-error" role="alert"></div>
 
         <div class="account-list" id="account-list"></div>
       </section>

@@ -9,8 +9,8 @@ aislamiento de datos y almacenamiento cifrado de las claves.
 | Página | Para qué sirve |
 |---|---|
 | `docs/login.html` | Entrar con correo y contraseña. |
-| `docs/index.html` | Chat. Cada usuario ve su API; quien administra puede cambiar entre todas. |
-| `docs/configuracion.html` | Solo para quien administra: crear usuarios, crear APIs y asignarlas. |
+| `docs/index.html` | Chat. Cada usuario ve su cuenta y elige el repositorio de su GitHub. |
+| `docs/configuracion.html` | Solo para quien administra: usuarios, cuentas, claves y repositorio por defecto. |
 
 Las páginas comparten módulos en `docs/assets/js/`. La separación real la hace
 **RLS** en Supabase, no el HTML: aunque alguien abra otra URL, la base de datos no
@@ -18,23 +18,24 @@ le devuelve datos ajenos.
 
 ## Acceso
 
-- **Quien administra** ve todas las APIs y entra en Configuración.
-- **Cada usuario** ve solo su API y su chat.
+- **Quien administra** ve todas las cuentas y entra en Configuración.
+- **Cada usuario** ve solo su cuenta y su chat.
 - No hay registro público. Los usuarios se crean desde Configuración o desde
   Supabase Authentication.
 - La interfaz no muestra etiquetas de roles. Los permisos se aplican en la base de
   datos.
 
-Cada API de OpenHands tiene su propia conexión de GitHub. El repositorio se elige
-en Configuración; el chat no muestra ni pide repositorios.
+Cada cuenta de OpenHands tiene su propia conexión de GitHub. El repositorio por
+defecto es opcional: en el chat cada persona puede cambiar entre los repositorios
+de su cuenta de GitHub.
 
 ## Cómo funciona
 
 ```text
 Navegador (HTML/CSS/JS)
    │ login Supabase → sesión
-   ├─ lee perfiles/APIs con RLS
-   ├─ pide la clave de su API a una función SQL (Vault)
+   ├─ lee perfiles/cuentas con RLS
+   ├─ pide la clave de su cuenta a una función SQL (Vault)
    └─ llama a OpenHands directamente con esa clave
         │
 Supabase
@@ -46,7 +47,7 @@ Supabase
 
 - La clave se pega una vez en Configuración. No se guarda en `localStorage`, no se
   vuelve a mostrar y vive cifrada en **Supabase Vault**.
-- Cada usuario solo puede pedir la clave de su API. Quien administra puede pedir
+- Cada usuario solo puede pedir la clave de su cuenta. Quien administra puede pedir
   las de todas.
 - Para que quien administra vea el trabajo de un usuario sin recibir su clave, el
   navegador del usuario sincroniza un **espejo** limpio en `mt_conversations` y
@@ -66,9 +67,9 @@ supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
 ```
 
-La migración 002 añade el nombre interno de la API (`slug`), el modo automático y
+La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
 la función que comprueba si una clave existe en Vault. La 003 impide que un perfil
-de solo lectura use una API aunque quede a su nombre.
+de solo lectura use una cuenta aunque quede a su nombre.
 
 ### 2. Crear la primera persona que administra
 
@@ -77,7 +78,7 @@ Crea su usuario en **Authentication → Users** y confirma el correo. Después e
 una copia local, usa `supabase/bootstrap.local.sql` (está en `.gitignore`).
 
 La plantilla solo crea o actualiza el perfil de administración. No crea usuarios ni
-APIs de ejemplo.
+cuentas de ejemplo.
 
 ### 3. Crear usuarios
 
@@ -92,22 +93,24 @@ persona entre una vez para que se cree su perfil.
 La interfaz no tiene registro público. Por seguridad, desactiva **Allow new users
 to sign up** en **Authentication → Providers → Email**.
 
-### 4. Crear las APIs y guardar sus claves
+### 4. Preparar las cuentas y guardar sus claves
 
-Entra como administrador → **Configuración → APIs de OpenHands**:
+Entra como administrador → **Configuración → Cuentas de OpenHands**. La app no
+crea cuentas nuevas: muestra las que ya existen en OpenHands.
 
-1. Escribe un nombre para la API y elige el usuario asignado.
-2. Guarda. Aparece una tarjeta con el estado **Falta clave**.
-3. Pega la API key de OpenHands en **Clave de OpenHands** y pulsa **Guardar clave**.
-4. La tarjeta pasa a **Clave guardada**. Desde ahí puedes cambiarla cuando quieras.
+1. En cada tarjeta, elige el usuario y escribe su cuenta de GitHub.
+2. Pega la API key de OpenHands en **Clave de OpenHands** y pulsa **Guardar clave**.
+3. La tarjeta pasa a **Clave guardada**. Desde ahí puedes cambiarla cuando quieras.
+4. El repositorio por defecto es opcional: si lo dejas vacío, el chat elige entre
+   todos los repositorios de esa cuenta de GitHub.
 
-No hay que copiar SQL ni entrar al SQL Editor. La clave se envía a una función de
-Supabase que solo puede ejecutar quien administra y se guarda cifrada en Vault.
+No hay que copiar SQL para guardar la clave. Se envía a una función de Supabase que
+solo puede ejecutar quien administra y se guarda cifrada en Vault.
 
 ### ¿Por qué Vault y no Edge Function secrets?
 
 Los *secrets* de una Edge Function son variables fijas del despliegue: se cambian
-en el panel de Supabase y no desde Configuración. Para tres APIs distintas, rotación
+en el panel de Supabase y no desde Configuración. Para tres cuentas distintas, rotación
 y permisos por usuario, Vault guarda cada clave cifrada y la interfaz solo pide
 pegarla. Si se usaran secrets, habría que poner un proxy que reenviara todas las
 llamadas a OpenHands y volver a desplegar por cada clave.
@@ -125,14 +128,14 @@ select vault.update_secret(
 );
 ```
 
-### 5. Conectar GitHub y elegir proyecto
+### 5. Conectar GitHub
 
 En `app.all-hands.dev`, entra a cada cuenta de OpenHands y conecta su cuenta de
 GitHub en **Settings → Integrations**.
 
-En **Configuración → APIs de OpenHands**, pulsa **Cargar repositorios** en la API,
-elige uno en el desplegable y se guarda. El chat no muestra el repositorio ni sus
-rutas; solo usa el que quedó configurado.
+En **Configuración → Cuentas de OpenHands** puedes pulsar **Cargar repositorios**
+si quieres fijar uno por defecto. En el chat, cada persona puede cambiarlo por
+cualquier otro repositorio de su GitHub.
 
 ### 6. Publicar
 
@@ -168,12 +171,15 @@ service role. La función lo usa como respaldo. En local, ejecuta la función co
 ## Uso
 
 1. Entra en `login.html` con tu correo y contraseña.
-2. El chat abre la API que te corresponde. Quien administra puede cambiar entre
+2. El chat abre la cuenta que te corresponde. Quien administra puede cambiar entre
    todas; cada usuario solo tiene la suya.
-3. Escribe el problema o la mejora. El agente trabaja en el repositorio configurado
-   y responde con un resumen limpio, sin terminal ni rutas.
-5. Al terminar, pide **Crear Pull Request** o usa **Publicar en main**.
-6. El modo automático se cambia por API en **Configuración**.
+3. Elige el repositorio en la barra lateral. Se cargan todos los de esa cuenta de
+   GitHub y el chat recuerda el último que usaste.
+4. Escribe el problema o la mejora. El agente trabaja y responde con un resumen
+   limpio, sin terminal ni rutas.
+5. Al terminar, pide **Crear Pull Request**. Quien administra puede usar
+   **Publicar en main**; es la única persona que puede activar el modo automático.
+6. El modo automático se cambia por cuenta en **Configuración** y empieza apagado.
 
 Si el modo automático está activo, la conversación nueva pide a OpenHands hacer
 commit y `git push` a `main`/`master` sin Pull Request. Si está apagado, el
@@ -183,10 +189,10 @@ asistente deja los cambios y espera la siguiente instrucción.
 
 - La seguridad real está en **RLS** y en las funciones `security definer`, no en
   ocultar botones.
-- Cada usuario solo puede leer su perfil, su API, sus conversaciones y su clave.
-- Quien administra puede leer y usar todas las APIs.
-- Un perfil de solo lectura no puede usar una API ni obtener su clave, aunque la
-  API quede a su nombre.
+- Cada usuario solo puede leer su perfil, su cuenta, sus conversaciones y su clave.
+- Quien administra puede leer y usar todas las cuentas.
+- Un perfil de solo lectura no puede usar una cuenta ni obtener su clave, aunque la
+  cuenta quede a su nombre.
 - `base_url` está restringido a `https://app.all-hands.dev` para que una clave no
   pueda enviarse a otro servidor.
 - La `anon key` de Supabase es pública; la `service_role` solo vive en la Edge
@@ -203,7 +209,7 @@ docs/
   assets/js/core.js             Supabase, auth, RLS, Vault, cliente OpenHands, formato
   assets/js/login.js            página de acceso
   assets/js/chat.js             chat limpio y espejo
-  assets/js/configuracion.js    usuarios y APIs
+  assets/js/configuracion.js    usuarios y cuentas
   assets/js/util.js             escapeHtml, el, toast, relativeTime
   assets/js/config.js           URL y anon key de Supabase
   assets/js/vendor/supabase.js
@@ -219,13 +225,13 @@ supabase/
 
 ## API de OpenHands usada
 
-Cada llamada se hace desde el navegador con la clave de la API seleccionada:
+Cada llamada se hace desde el navegador con la clave de la cuenta seleccionada:
 
 | Uso | Endpoint |
 |---|---|
 | Validar cuenta | `GET /api/v1/users/me` |
 | GitHub de la cuenta | `GET /api/v1/users/git-info` |
-| Repositorios (Configuración) | `GET /api/v1/git/repositories/search?provider=github&limit=100` |
+| Repositorios (Configuración y chat) | `GET /api/v1/git/repositories/search?provider=github&limit=100` |
 | Historial | `GET /api/v1/app-conversations/search?limit=20` |
 | Crear conversación | `POST /api/v1/app-conversations` |
 | Progreso del entorno | `GET /api/v1/app-conversations/start-tasks?ids=…` |
@@ -234,7 +240,8 @@ Cada llamada se hace desde el navegador con la clave de la API seleccionada:
 | Nueva instrucción | `POST /api/v1/app-conversations/{id}/send-message` |
 
 `POST /api/v1/app-conversations` incluye `initial_message`,
-`selected_repository` (el repositorio elegido en Configuración) y `system_message_suffix`.
+`selected_repository` (el repositorio elegido en el chat o el de por defecto) y
+`system_message_suffix`.
 
 ## Solución de problemas
 
@@ -244,9 +251,10 @@ Cada llamada se hace desde el navegador con la clave de la API seleccionada:
   URL Configuration, pon la URL de GitHub Pages en **Site URL** y en **Redirect
   URLs** (por ejemplo `https://usuario.github.io/MenutechIA/` y
   `https://usuario.github.io/MenutechIA/login.html`). Vuelve a enviar el correo.
-- **“Cuenta sin clave”**: en Configuración, pega la clave en la tarjeta de la API
-  y pulsa **Guardar clave**.
-- **“Falta el repositorio”**: en Configuración, pulsa **Cargar repositorios** y elige uno.
+- **“Cuenta sin clave”**: en Configuración, pega la clave en la tarjeta de la
+  cuenta y pulsa **Guardar clave**.
+- **“Sin repositorio”**: en el chat, elige un repositorio en la barra lateral. Si
+  no aparece ninguno, conecta GitHub en esa cuenta de OpenHands.
 - **“La función para crear usuarios no está desplegada”**: despliega
   `create-user` o crea el usuario en Authentication.
 - **“OpenHands no pudo completar la tarea”**: revisa el crédito de la cuenta y la
