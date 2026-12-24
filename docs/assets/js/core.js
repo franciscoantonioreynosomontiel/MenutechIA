@@ -19,8 +19,6 @@ export const START_LABELS = {
   ERROR: 'No se pudo empezar',
 };
 
-export const PR_REQUEST = 'Publica los cambios y abre un Pull Request, por favor.';
-export const MAIN_REQUEST = 'Sube los cambios directamente a la rama principal, sin Pull Request, por favor.';
 
 const INTERNAL_MARKERS = [
   /<REPO_CONTEXT>/i,
@@ -43,17 +41,6 @@ export const AUTH =
         },
       })
     : null);
-
-const projectRef = (() => {
-  try {
-    return new URL(CONFIG.supabaseUrl).hostname.split('.')[0];
-  } catch {
-    return '';
-  }
-})();
-export const SUPABASE_USERS_URL = projectRef
-  ? `https://supabase.com/dashboard/project/${projectRef}/auth/users`
-  : 'https://supabase.com/dashboard';
 
 export function roleOf(profile) {
   return profile?.role ?? 'dev';
@@ -96,6 +83,13 @@ export function conversationStatus(status) {
   return extra[status] ?? statusLabel(status);
 }
 
+export function cleanBrandText(value) {
+  return String(value ?? '')
+    .replace(/\bOpenHands\b/gi, 'el asistente')
+    .replace(/\bGitHub\b/gi, 'la cuenta de repositorios')
+    .replace(/\bSupabase\b/gi, 'el servicio');
+}
+
 export function friendlyError(error, fallback = 'Ocurrió un error.') {
   const message = String(error?.message ?? error ?? '').toLowerCase();
   if (/invalid login credentials|invalid credentials/i.test(message)) {
@@ -108,7 +102,7 @@ export function friendlyError(error, fallback = 'Ocurrió un error.') {
     return 'Tu sesión caducó. Vuelve a entrar.';
   }
   if (/failed to send a request to the edge function|edge function/i.test(message)) {
-    return 'La función para crear usuarios no está desplegada. Crea el usuario en Supabase Authentication.';
+    return 'La creación de usuarios no está disponible en este momento.';
   }
   if (/already registered|user already exists|duplicate key/i.test(message)) {
     return 'Ese usuario o identificador ya existe.';
@@ -123,38 +117,38 @@ export function friendlyError(error, fallback = 'Ocurrió un error.') {
     return 'No tienes permiso para esta acción.';
   }
   if (/agent error|internal server error|bad gateway|service unavailable/i.test(message)) {
-    return 'OpenHands no pudo completar la tarea. Revisa el crédito de la cuenta y la conexión de GitHub.';
+    return 'El asistente no pudo completar la tarea. Revisa el saldo de la cuenta y su conexión.';
   }
   if (/relation .* does not exist|could not find the table|schema cache/i.test(message)) {
-    return 'Falta ejecutar las migraciones de Supabase: supabase/migrations/.';
+    return 'Falta preparar la base de datos. Revisa la configuración interna.';
   }
   if (/function .* does not exist|could not find the function/i.test(message)) {
-    return 'Falta ejecutar las migraciones de Supabase: supabase/migrations/.';
+    return 'Falta preparar la base de datos. Revisa la configuración interna.';
   }
   if (/api key|unauthorized|401/i.test(message)) {
-    return 'La clave de OpenHands no es válida o ha caducado.';
+    return 'La clave de la cuenta no es válida o ha caducado.';
   }
   if (/quota|credit|billing|limit/i.test(message)) {
-    return 'La cuenta de OpenHands no tiene crédito o alcanzó su límite.';
+    return 'La cuenta no tiene saldo o alcanzó su límite.';
   }
-  return error?.message ?? fallback;
+  return cleanBrandText(error?.message ?? fallback);
 }
 
 export function friendlyAgentError(event) {
   const detail = String(event?.detail ?? event?.error ?? event?.message ?? '').toLowerCase();
   if (/credit|quota|billing|limit|payment/i.test(detail)) {
-    return 'La cuenta de OpenHands no tiene crédito o alcanzó su límite.';
+    return 'La cuenta no tiene saldo o alcanzó su límite.';
   }
   if (/github|repository|repo|permission|403|404/i.test(detail)) {
-    return 'Revisa la conexión de GitHub y los permisos del repositorio.';
+    return 'Revisa la conexión de la cuenta de repositorios y sus permisos.';
   }
   if (/branch|protected|push/i.test(detail)) {
-    return 'No se pudo publicar en la rama principal. Prueba con un Pull Request.';
+    return 'No se pudo publicar en la rama principal. Prueba con una propuesta de cambios.';
   }
   if (/api key|unauthorized|401/i.test(detail)) {
-    return 'La clave de OpenHands no es válida o ha caducado.';
+    return 'La clave de la cuenta no es válida o ha caducado.';
   }
-  return 'El agente no pudo completar la tarea. Revisa el crédito de OpenHands y la conexión de GitHub, y vuelve a intentarlo.';
+  return 'El asistente no pudo completar la tarea. Revisa el saldo de la cuenta y su conexión, y vuelve a intentarlo.';
 }
 
 export function textFromContent(content) {
@@ -216,7 +210,7 @@ export function cleanAgentText(raw) {
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return text;
+  return cleanBrandText(text);
 }
 
 export function visibleMessage(event) {
@@ -237,7 +231,7 @@ export function timeValue(event) {
 }
 
 export async function getSession() {
-  if (!AUTH) throw new Error('Falta configurar Supabase en docs/assets/js/config.js.');
+  if (!AUTH) throw new Error('Falta configurar la conexión interna.');
   const { data, error } = await AUTH.auth.getSession();
   if (error) throw error;
   return data.session ?? null;
@@ -273,7 +267,7 @@ export async function getAuthContext() {
 }
 
 export async function signIn(email, password) {
-  if (!AUTH) throw new Error('Falta configurar Supabase.');
+  if (!AUTH) throw new Error('Falta configurar la conexión interna.');
   const { data, error } = await AUTH.auth.signInWithPassword({ email, password });
   if (error) throw error;
   return data;
@@ -406,14 +400,24 @@ export async function dbUpsertMessages(rows) {
 
 export function createKeyLoader(account) {
   let cached = null;
+  let pending = null;
   return async ({ refresh = false } = {}) => {
-    if (!cached || refresh) {
-      const { data, error } = await AUTH.rpc('mt_account_key', { p_account_id: account.id });
-      if (error) throw error;
-      if (!data) throw new Error('La cuenta no tiene clave de OpenHands configurada.');
-      cached = data;
+    if (cached && !refresh) return cached;
+    if (!pending || refresh) {
+      pending = (async () => {
+        const { data, error } = await AUTH.rpc('mt_account_key', { p_account_id: account.id });
+        if (error) throw error;
+        if (!data) throw new Error('La cuenta no tiene una clave configurada.');
+        cached = data;
+        return data;
+      })();
     }
-    return cached;
+    try {
+      return await pending;
+    } catch (error) {
+      pending = null;
+      throw error;
+    }
   };
 }
 
@@ -452,14 +456,14 @@ export class OhClient {
         const detail = data?.detail ?? data?.message ?? data?.error ?? response.statusText;
         const message = typeof detail === 'string' ? detail : JSON.stringify(detail);
         const error = new Error(
-          response.status === 401 ? 'La clave de OpenHands no es válida o ha caducado.' : message,
+          response.status === 401 ? 'La clave de la cuenta no es válida o ha caducado.' : cleanBrandText(message),
         );
         error.status = response.status;
         throw error;
       }
       return data;
     }
-    throw new Error('La clave de OpenHands no es válida o ha caducado.');
+    throw new Error('La clave de la cuenta no es válida o ha caducado.');
   }
 
   usersMe() {

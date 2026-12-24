@@ -1,12 +1,11 @@
 import {
   AUTH,
-  MAIN_REQUEST,
   OhClient,
-  PR_REQUEST,
   RUNNING,
   START_LABELS,
   SYNC_DELAY,
   accountLabel,
+  cleanBrandText,
   canUseAccount,
   conversationStatus,
   createKeyLoader,
@@ -23,7 +22,6 @@ import {
   isAdmin,
   isSuperadmin,
   loadAccounts,
-  loadProfiles,
   relativeTime,
   renderMarkdown,
   signOut,
@@ -36,21 +34,17 @@ import {
 const state = {
   ctx: null,
   accounts: [],
-  profiles: [],
   account: null,
   client: null,
   keyReady: false,
-  keyStatus: new Map(),
   repo: null,
   reposByAccount: new Map(),
-  repoError: '',
   history: [],
   conversation: null,
   events: new Map(),
   starting: false,
   sending: false,
   polling: null,
-  notice: '',
   status: null,
   syncTimer: null,
   syncing: false,
@@ -84,9 +78,6 @@ const nodes = {
   prompt: document.getElementById('prompt'),
   send: document.getElementById('send'),
   sending: document.getElementById('sending'),
-  quickActions: document.getElementById('quick-actions'),
-  actionPR: document.getElementById('action-pr'),
-  actionMain: document.getElementById('action-main'),
   composerStatus: document.getElementById('composer-status'),
 };
 
@@ -100,8 +91,9 @@ function isBusy() {
 
 function setStatus(status, detail = '') {
   state.status = status ? { status, detail } : null;
-  nodes.status.classList.toggle('hidden', !status);
-  nodes.status.textContent = status ? detail || conversationStatus(status) : '';
+  const visible = Boolean(status) && status !== 'idle' && status !== 'finished';
+  nodes.status.classList.toggle('hidden', !visible);
+  nodes.status.textContent = visible ? detail || conversationStatus(status) : '';
 }
 
 function scrollToBottom() {
@@ -131,7 +123,7 @@ function renderAccountSelector() {
 }
 
 function accountName(account) {
-  return account?.label || accountLabel(account);
+  return cleanBrandText(account?.label || accountLabel(account));
 }
 
 function mainAccount() {
@@ -142,9 +134,6 @@ function mainAccount() {
   );
 }
 
-function isMainAccount(account) {
-  return Boolean(account) && account.id === mainAccount()?.id;
-}
 
 function repoName(repo) {
   return repo?.name || String(repo?.full_name ?? '').split('/').pop() || 'Repositorio';
@@ -174,20 +163,6 @@ function renderRepoSelector() {
   if (show) nodes.repoSelect.value = state.repo || '';
 }
 
-async function loadKeyStatus(accounts) {
-  const entries = await Promise.all(
-    accounts.map(async (account) => {
-      try {
-        const { data, error } = await AUTH.rpc('mt_account_has_key', { p_account_id: account.id });
-        return [account.id, error ? false : Boolean(data)];
-      } catch {
-        return [account.id, false];
-      }
-    }),
-  );
-  return new Map(entries);
-}
-
 async function loadRepositories(epoch) {
   const account = state.account;
   if (!account || !state.client || !state.keyReady) {
@@ -202,7 +177,6 @@ async function loadRepositories(epoch) {
       state.reposByAccount.set(account.id, repos);
     } catch (error) {
       if (epoch !== null && epoch !== applyEpoch) return;
-      state.repoError = friendlyError(error, 'No se pudieron cargar los repositorios.');
       repos = [];
     }
   }
@@ -226,8 +200,9 @@ function renderUserChip() {
 function renderHeader() {
   const conversation = state.conversation;
   nodes.topbar.classList.toggle('hidden', !conversation);
-  nodes.title.textContent = conversation?.title || '';
-  document.title = conversation?.title || 'Chat · MenutechIA';
+  const title = cleanBrandText(conversation?.title || '');
+  nodes.title.textContent = title;
+  document.title = title || 'Chat · MenutechIA';
   const showAccountBox =
     isSuperadmin(state.ctx?.profile) ||
     isAdmin(state.ctx?.profile) ||
@@ -240,22 +215,12 @@ function renderHeader() {
     !state.account || !canUseAccount(state.account, state.ctx?.profile) || !state.account.auto_main,
   );
   setStatus(conversation?.execution_status ?? null, conversation ? '' : '');
-  updateQuickActions();
 }
 
 function preferredAccountId() {
   const profile = state.ctx?.profile;
   if (!profile) return null;
-  const hasKey = (id) => Boolean(state.keyStatus.get(id));
-  const stored = localStorage.getItem(storageKey('account', profile.id));
-  if (stored && state.accounts.some((account) => account.id === stored) && hasKey(stored)) return stored;
-
-  if (isSuperadmin(profile)) {
-    const main = state.accounts.find(isMainAccount);
-    if (main && hasKey(main.id)) return main.id;
-    const withKey = state.accounts.find((account) => hasKey(account.id));
-    return withKey?.id ?? main?.id ?? state.accounts[0]?.id ?? null;
-  }
+  if (isSuperadmin(profile)) return mainAccount()?.id ?? state.accounts[0]?.id ?? null;
   if (isAdmin(profile)) return state.accounts[0]?.id ?? null;
   return state.accounts.find((account) => account.owner_id === profile.id)?.id ?? null;
 }
@@ -263,11 +228,7 @@ function preferredAccountId() {
 function renderHistory() {
   nodes.list.innerHTML = '';
   if (!state.history.length) {
-    const text = isReadonly()
-      ? 'Sin actividad registrada'
-      : state.account
-        ? 'Sin conversaciones'
-        : 'Sin cuenta';
+    const text = isReadonly() ? 'Sin actividad registrada' : 'Sin conversaciones';
     nodes.list.append(el(`<div class="hint" style="padding: 8px 6px">${text}</div>`));
     return;
   }
@@ -277,7 +238,7 @@ function renderHistory() {
     const meta = `${conversationStatus(item.execution_status)} · ${relativeTime(item.updated_at || item.created_at)}`;
     const node = el(`
       <button class="conv-item ${active}" type="button" data-conv="${escapeHtml(item.id)}">
-        <span class="title">${escapeHtml(item.title || 'Sin título')}</span>
+        <span class="title">${escapeHtml(cleanBrandText(item.title || 'Sin título'))}</span>
         <span class="meta">${escapeHtml(meta)}</span>
       </button>
     `);
@@ -297,96 +258,6 @@ function rememberConversation(conversation) {
   renderHistory();
 }
 
-function renderNotice(title, text, action = null) {
-  const actionHtml = action
-    ? `<a class="btn btn-sm btn-primary" href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a>`
-    : '';
-  nodes.messages.append(
-    el(`
-      <section class="welcome">
-        <h2>${escapeHtml(title)}</h2>
-        <p>${escapeHtml(text)}</p>
-        ${actionHtml ? `<div class="row">${actionHtml}</div>` : ''}
-      </section>
-    `),
-  );
-}
-
-function renderWelcome() {
-  if (state.notice) {
-    renderNotice('No se pudo preparar la cuenta', state.notice, configActionForSuperadmin());
-    return;
-  }
-  if (!state.account) {
-    renderNotice(
-      'Sin cuenta de OpenHands',
-      isAdmin(state.ctx?.profile)
-        ? 'No hay cuentas para mostrar.'
-        : isSuperadmin(state.ctx?.profile)
-          ? 'Abre Configuración y asígnala a tu usuario.'
-          : 'Pide acceso a la persona que administra la cuenta.',
-      isSuperadmin(state.ctx?.profile)
-        ? { href: 'configuracion.html', label: 'Abrir Configuración' }
-        : null,
-    );
-    return;
-  }
-  if (isReadonly()) {
-    renderNotice(
-      'Solo lectura',
-      'Elige una conversación para ver la actividad. No puedes enviar mensajes.',
-    );
-    return;
-  }
-  if (!state.keyReady) {
-    renderNotice(
-      'Cuenta sin clave',
-      isSuperadmin(state.ctx?.profile)
-        ? 'Esta cuenta no tiene la clave de OpenHands. Añádela en Configuración o elige la cuenta principal en el selector.'
-        : 'La cuenta todavía no está lista. Pide acceso a la persona que administra.',
-      configActionForSuperadmin(),
-    );
-    return;
-  }
-  if (!state.repo && !state.account.default_repository) {
-    renderNotice(
-      'Sin repositorio',
-      state.repoError ||
-        (isSuperadmin(state.ctx?.profile)
-          ? 'Conecta GitHub en OpenHands o elige un repositorio en la barra.'
-          : 'No hay repositorios disponibles. Pide acceso a quien administra la cuenta.'),
-      configActionForSuperadmin(),
-    );
-    return;
-  }
-
-  const section = el(`
-    <section class="welcome">
-      <h2>¿Qué quieres resolver hoy?</h2>
-      <p>Cuéntame el problema o la mejora. Yo trabajo en el proyecto y al terminar te resumo lo que hice.</p>
-      <div class="suggestions">
-        <button class="suggestion" type="button">Revisa el proyecto y dime qué mejorarías</button>
-        <button class="suggestion" type="button">Corrige este error que te voy a contar</button>
-        <button class="suggestion" type="button">Añade una mejora pequeña y explícame el resultado</button>
-      </div>
-    </section>
-  `);
-  section.querySelectorAll('.suggestion').forEach((button) => {
-    button.addEventListener('click', () => {
-      nodes.prompt.value = button.textContent.trim();
-      nodes.prompt.focus();
-      resizePrompt();
-    });
-  });
-  nodes.messages.append(section);
-}
-
-function configActionForSuperadmin() {
-  return isSuperadmin(state.ctx?.profile)
-    ? { href: 'configuracion.html', label: 'Abrir Configuración' }
-    : null;
-}
-
 function messageNode(event) {
   const message = visibleMessage(event);
   if (!message) return null;
@@ -401,7 +272,6 @@ function messageNode(event) {
 function renderEvents() {
   nodes.messages.innerHTML = '';
   if (!state.conversation) {
-    renderWelcome();
     updateTyping();
     scrollToBottom();
     return;
@@ -433,15 +303,6 @@ function renderEvents() {
     if (node) nodes.messages.append(node);
   }
 
-  if (!nodes.messages.children.length) {
-    if (state.notice) renderNotice('No se pudo preparar la cuenta', state.notice, configActionForSuperadmin());
-    else if (isReadonly()) {
-      renderNotice(
-        'Sin mensajes sincronizados',
-        'Esta persona aún no abrió esta conversación en la app. Cuando lo haga, verás aquí el resumen limpio.',
-      );
-    } else renderWelcome();
-  }
   updateTyping();
   scrollToBottom();
 }
@@ -457,24 +318,11 @@ function updateTyping() {
     el(`
       <div class="typing-row" aria-live="polite" aria-label="El asistente está trabajando">
         <div class="typing-bubble"><span></span><span></span><span></span></div>
+        <span class="typing-label">Trabajando en tu petición…</span>
       </div>
     `),
   );
   scrollToBottom();
-}
-
-function updateQuickActions() {
-  const show =
-    canUseAccount(state.account, state.ctx?.profile) &&
-    state.keyReady &&
-    Boolean(state.conversation?.id) &&
-    !isBusy();
-  const autoMain = Boolean(state.account?.auto_main);
-  const showPR = !autoMain;
-  const showMain = isSuperadmin(state.ctx?.profile);
-  nodes.actionPR.classList.toggle('hidden', !showPR);
-  nodes.actionMain.classList.toggle('hidden', !showMain);
-  nodes.quickActions.classList.toggle('hidden', !show || (!showPR && !showMain));
 }
 
 function updateComposer() {
@@ -493,7 +341,6 @@ function updateComposer() {
     nodes.send.disabled = true;
     nodes.prompt.disabled = true;
     nodes.sending.classList.remove('visible');
-    nodes.quickActions.classList.add('hidden');
     nodes.composerStatus.textContent = '';
     return;
   }
@@ -502,15 +349,8 @@ function updateComposer() {
   nodes.prompt.disabled = state.starting || !usable;
   nodes.sending.classList.toggle('visible', busy);
   nodes.repoSelect.disabled = busy || !state.keyReady;
-  nodes.composerStatus.textContent = !state.keyReady
-    ? 'Falta la clave de esta cuenta'
-    : !hasRepo
-      ? 'No hay repositorio disponible'
-      : busy
-        ? 'Trabajando…'
-        : '';
+  nodes.composerStatus.textContent = busy ? 'Trabajando…' : '';
   updateTyping();
-  updateQuickActions();
 }
 
 async function loadHistory(epoch = null) {
@@ -580,7 +420,6 @@ async function openConversation(id) {
     state.conversation = conversation;
     state.syncedEvents.clear();
     state.events.clear();
-    state.notice = '';
     rememberConversation(conversation);
     if (conversation.selected_repository) {
       state.repo = conversation.selected_repository;
@@ -633,7 +472,6 @@ async function openMirrorConversation(id) {
         timestamp: row.created_at,
       });
     }
-    state.notice = '';
     renderHeader();
     renderHistory();
     renderEvents();
@@ -689,11 +527,11 @@ function startPolling() {
 
 function buildSystemSuffix() {
   const base =
-    'Responde siempre en español, con un tono natural y cercano. Al terminar una tarea, cuenta en pocas líneas qué hiciste y el resultado. No muestres salidas de terminal, bloques de código, rutas ni nombres del repositorio, ni detalles internos del entorno; di "el proyecto".';
+    'Responde siempre en español, con un tono natural y cercano, como un compañero de trabajo. Antes de empezar, di en una frase qué vas a revisar. Al terminar, cuenta en pocas líneas qué hiciste, qué cambió y el resultado. No muestres salidas de terminal, comandos, bloques de código, rutas, nombres de archivos internos, marcas ni nombres de productos o servicios; di "el proyecto", "tu cuenta" y "el repositorio". No menciones herramientas ni plataformas.';
   if (state.account?.auto_main) {
-    return `${base} Al terminar, haz commit de los cambios y súbelos directamente a la rama principal con git push origin HEAD:main (usa master si es la rama principal). No crees ramas nuevas ni Pull Requests.`;
+    return `${base} Al terminar, guarda los cambios y súbelos directamente a la rama principal. No abras una propuesta de cambios. Resume lo que hiciste.`;
   }
-  return `${base} Deja los cambios guardados en el espacio de trabajo y espera la siguiente instrucción. Si el usuario pide un Pull Request, publícalo entonces.`;
+  return `${base} No abras una propuesta de cambios ni subas a la rama principal por tu cuenta. Cuando termines, pregunta de forma natural si la persona quiere que prepares la propuesta de cambios (PR) y espera su respuesta. Si dice que sí, prepárala.`;
 }
 
 async function waitForConversation(taskId) {
@@ -712,16 +550,10 @@ async function waitForConversation(taskId) {
 async function startNewConversation(text) {
   if (!state.client || isReadonly()) return;
   const repository = state.repo || state.account?.default_repository || null;
-  if (!repository) {
-    state.notice = 'No hay repositorio disponible. Elige uno en la barra.';
-    renderEvents();
-    updateComposer();
-    return;
-  }
+  if (!repository) return;
 
   state.starting = true;
   state.sending = false;
-  state.notice = '';
   state.events.clear();
   state.syncedEvents.clear();
 
@@ -804,21 +636,14 @@ async function sendText(text) {
   }
 }
 
-async function runQuickAction(kind) {
-  if (!state.conversation?.id || isBusy() || !canUseAccount(state.account, state.ctx?.profile)) return;
-  if (kind === 'main' && !isSuperadmin(state.ctx?.profile)) return;
-  if (kind === 'pr' && state.account?.auto_main) return;
-  await sendText(kind === 'pr' ? PR_REQUEST : MAIN_REQUEST);
-}
-
 async function sendPrompt() {
   if (isReadonly() || !canUseAccount(state.account, state.ctx?.profile)) return;
   if (!state.keyReady) {
-    toast('La cuenta no tiene clave de OpenHands configurada.', { type: 'error' });
+    toast('La cuenta no está lista todavía.', { type: 'error' });
     return;
   }
   if (!state.repo && !state.account?.default_repository) {
-    toast('No hay repositorio disponible. Elige uno en la barra.', { type: 'error' });
+    toast('Elige un repositorio para continuar.', { type: 'error' });
     return;
   }
   const text = nodes.prompt.value.trim();
@@ -850,7 +675,6 @@ function newConversation() {
   state.conversation = null;
   state.events.clear();
   state.syncedEvents.clear();
-  state.notice = '';
   state.starting = false;
   state.sending = false;
   setStatus(null);
@@ -922,11 +746,9 @@ async function applyAccount(account) {
   state.client = null;
   state.keyReady = false;
   state.repo = null;
-  state.repoError = '';
   state.conversation = null;
   state.events.clear();
   state.history = [];
-  state.notice = '';
   state.status = null;
   state.syncing = false;
   state.syncedEvents.clear();
@@ -948,19 +770,19 @@ async function applyAccount(account) {
   }
 
   if (canUseAccount(account, state.ctx?.profile)) {
-    state.client = new OhClient(account, createKeyLoader(account));
+    const loader = createKeyLoader(account);
+    state.client = new OhClient(account, loader);
     try {
-      await state.client.usersMe();
+      await loader();
       if (epoch !== applyEpoch) return;
       state.keyReady = true;
-      await loadRepositories(epoch);
+      renderRepoSelector();
+      updateComposer();
+      await Promise.all([loadRepositories(epoch), loadHistory(epoch)]);
       if (epoch !== applyEpoch) return;
-      await loadHistory(epoch);
-      if (epoch !== applyEpoch) return;
-    } catch (error) {
+    } catch {
       if (epoch !== applyEpoch) return;
       state.keyReady = false;
-      state.notice = friendlyError(error, 'No se pudo preparar la cuenta.');
     }
   } else {
     await loadMirrorHistory(epoch);
@@ -1011,8 +833,6 @@ function bind() {
       sendPrompt();
     }
   });
-  nodes.actionPR.addEventListener('click', () => runQuickAction('pr'));
-  nodes.actionMain.addEventListener('click', () => runQuickAction('main'));
   nodes.logout.addEventListener('click', async () => {
     await signOut();
     location.replace('login.html');
@@ -1025,7 +845,7 @@ function bind() {
 
 async function boot() {
   if (!AUTH) {
-    document.body.innerHTML = '<div class="page-center"><div class="card fatal-card"><h1>Falta configurar Supabase</h1><p>Revisa <code>docs/assets/js/config.js</code>.</p></div></div>';
+    document.body.innerHTML = '<div class="page-center"><div class="card fatal-card"><h1>Falta configurar la conexión interna</h1><p>Revisa <code>docs/assets/js/config.js</code>.</p></div></div>';
     return;
   }
   try {
@@ -1034,9 +854,7 @@ async function boot() {
       location.replace('login.html');
       return;
     }
-    state.profiles = await loadProfiles();
     state.accounts = await loadAccounts();
-    state.keyStatus = await loadKeyStatus(state.accounts);
     bind();
     renderUserChip();
     renderAccountSelector();
@@ -1048,7 +866,7 @@ async function boot() {
         <div class="card fatal-card">
           <div class="auth-brand">MenutechIA</div>
           <h1>No se pudo abrir el chat</h1>
-          <p class="muted">${escapeHtml(friendlyError(error, 'Revisa las migraciones de Supabase.'))}</p>
+          <p class="muted">${escapeHtml(friendlyError(error, 'Revisa la configuración interna.'))}</p>
           <a class="btn btn-primary" href="login.html">Volver a entrar</a>
         </div>
       </div>`;

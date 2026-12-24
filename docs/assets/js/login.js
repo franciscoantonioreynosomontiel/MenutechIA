@@ -50,7 +50,7 @@ async function destinationFor(ctx) {
 
 async function boot() {
   if (!AUTH) {
-    showError('Falta configurar Supabase en docs/assets/js/config.js.');
+    showError('Falta configurar la conexión interna.');
     nodes.submit.disabled = true;
     return;
   }
