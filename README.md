@@ -147,16 +147,17 @@ quien llama es el administrador.
 
 ```bash
 supabase functions deploy create-user
-supabase secrets set SUPABASE_SERVICE_ROLE_KEY=tu_service_role_key
 ```
 
-`supabase secrets set ...` es un comando de terminal en la raíz del proyecto, **no**
-una línea de `index.ts`. El archivo solo lee el secreto con
-`Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')`; la clave nunca se escribe en el código.
+No agregues `SUPABASE_SERVICE_ROLE_KEY` en **Edge Functions → Secrets**: Supabase
+lo inyecta automáticamente y el panel rechaza los nombres que empiezan por
+`SUPABASE_`. La función lo lee con `Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')`; la
+clave nunca se escribe en el código.
 
-También puedes hacerlo sin CLI: **Supabase Dashboard → Edge Functions → Secrets →
-Add new secret**, nombre `SUPABASE_SERVICE_ROLE_KEY`, valor de **Project Settings →
-API → service_role**. Después vuelve a desplegar la función si el panel lo pide.
+Si tu proyecto no lo inyecta, crea el secreto `MENUTECH_SERVICE_ROLE_KEY` con la
+service role. La función lo usa como respaldo. En local, ejecuta la función con un
+`.env` que tenga `SUPABASE_URL`, `SUPABASE_ANON_KEY` y
+`SUPABASE_SERVICE_ROLE_KEY`.
 
 - La función verifica la sesión, lee el perfil en `mt_profiles` y solo entonces usa
   la service role para crear el usuario y su perfil.

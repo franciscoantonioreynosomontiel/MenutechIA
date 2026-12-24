@@ -48,12 +48,11 @@ está en `.gitignore` y no se sube al repositorio.
 
 ```bash
 supabase functions deploy create-user
-supabase secrets set SUPABASE_SERVICE_ROLE_KEY=tu_service_role_key
 ```
 
-`supabase secrets set ...` es un comando de terminal, no una línea de `index.ts`.
-El código solo lee `Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')`. También puedes
-crear el secreto en **Supabase Dashboard → Edge Functions → Secrets**.
+No crees `SUPABASE_SERVICE_ROLE_KEY` en **Edge Functions → Secrets**: es un nombre
+reservado y Supabase lo inyecta solo. Si tu proyecto no lo inyecta, crea
+`MENUTECH_SERVICE_ROLE_KEY`; la función lo usa como respaldo.
 
 Después entra en **Configuración → Usuarios** y crea cada usuario con nombre,
 correo y contraseña inicial. La función confirma el correo y crea el perfil.
