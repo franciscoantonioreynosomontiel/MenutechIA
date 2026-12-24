@@ -19,7 +19,7 @@ etiquetas de rol, slugs ni identificadores**. Reglas visibles:
 
 - Quien administra ve todas las cuentas y entra en Configuración.
 - Cada usuario ve solo su cuenta y su chat; puede cambiar de repositorio entre los
-  de su cuenta de GitHub.
+  de su cuenta de repositorios.
 - Un perfil de solo lectura ve el espejo de conversaciones, sin poder usar cuentas
   ni obtener claves.
 
@@ -75,25 +75,26 @@ Funciones clave:
 1. `login.html` autentica por correo/contraseña y redirige a `index.html`
    (o a `configuracion.html` si el administrador aún no tiene cuentas).
 2. `index.html` asegura el perfil y carga solo las cuentas visibles por RLS.
-3. Al abrir una cuenta usable, pide la clave a `mt_account_key` y valida con
-   `GET /users/me`. El chat elige la cuenta principal (etiqueta con “principal” o
-   la primera) si no hay una guardada con clave.
-4. El chat carga los repositorios de la cuenta y muestra un selector. Configuración
-   solo puede fijar un `default_repository` opcional; el usuario puede cambiarlo.
-   La conversación usa el repositorio elegido en `selected_repository`.
+3. Al abrir una cuenta usable, pide la clave a `mt_account_key` con un cargador
+   cacheado. El chat abre siempre la cuenta principal del superadmin (etiqueta con
+   “principal” o la primera); no consulta el estado de claves de todas las cuentas.
+4. El chat carga repositorios e historial en paralelo y muestra un selector de
+   repositorio. Configuración solo puede fijar un `default_repository` opcional; el
+   usuario puede cambiarlo. La conversación usa el repositorio elegido en
+   `selected_repository`.
 5. El perfil de solo lectura no pide clave; lee `mt_conversations`/`mt_messages`.
 6. El navegador del usuario sincroniza un espejo limpio de mensajes para que el
    perfil de solo lectura vea la actividad sin recibir la clave.
 7. Configuración tiene dos secciones: **Usuarios** (nombre, correo, contraseña) y
-   **Cuentas de OpenHands** (3 tarjetas; sin formulario de alta). Cada tarjeta tiene
-   usuario asignado, cuenta de GitHub, clave, repositorio por defecto y modo
+   **Cuentas** (3 tarjetas; sin formulario de alta). Cada tarjeta tiene usuario
+   asignado, cuenta de repositorios, clave, repositorio por defecto y modo
    automático. La principal se marca con una etiqueta y no se puede desasignar. Las
    secundarias sin dueño muestran **Sin asignar** en lugar del nombre del superadmin.
    La clave se pega en la tarjeta y se guarda con `mt_set_secret`; no hay SQL visible.
-8. Al terminar, `Crear Pull Request` o `Publicar en main` envían un mensaje normal.
-   El modo automático añade `system_message_suffix` para push a main. `Publicar en
-   main` y el interruptor automático son solo para superadmin; el automático empieza
-   apagado.
+8. El chat no tiene botones de PR ni de main. El asistente trabaja, resume y
+   pregunta en la conversación si se quiere preparar la propuesta de cambios. El
+   modo automático añade `system_message_suffix` para push directo a la rama
+   principal. El interruptor automático es solo para superadmin y empieza apagado.
 
 ## Endpoints de OpenHands
 
@@ -110,10 +111,18 @@ Funciones clave:
 
 ## Reglas
 
-- No volver a guardar claves de OpenHands en `localStorage` ni mostrarlas después.
+- No volver a guardar claves de cuentas en `localStorage` ni mostrarlas después.
   Se pegan en Configuración y se envían a `mt_set_secret` (Vault).
 - No mostrar “Vault”, SQL ni nombres internos de secretos en la interfaz. El campo
-  se llama **Clave de OpenHands**.
+  se llama **Clave de la cuenta**.
+- La interfaz no muestra marcas ni nombres de productos: nada de OpenHands, GitHub
+  ni Supabase en textos, títulos, etiquetas, mensajes del asistente, errores o
+  enlaces. Los identificadores internos del código y la base sí pueden conservarlos.
+  Usar `cleanBrandText()` para títulos, etiquetas y mensajes del asistente.
+- El chat no tiene bienvenida, sugerencias, botones rápidos, atajos visibles ni
+  avisos de “sin cuenta”, “sin clave”, “sin repositorio” o “abre Configuración”.
+  Solo el selector de cuenta/repositorio y el compositor. Si falta algo, se
+  deshabilita el envío sin mostrar un aviso.
 - No mostrar roles, slugs, IDs internos, rutas absolutas ni terminal en la
   interfaz. La cuenta se muestra por `label`; el nombre del repositorio sí aparece
   en el selector del chat.
@@ -130,7 +139,11 @@ Funciones clave:
 - El chat solo pinta `MessageEvent` de usuario/asistente. Ocultar `ActionEvent`,
   `ObservationEvent`, terminal, bloques de código, rutas absolutas y errores crudos.
 - Si hay respuesta del asistente, no mostrar `ErrorEvent` transitorios. Si no la
-  hay, traducir el error a un consejo accionable (crédito, GitHub, rama, clave).
+  hay, traducir el error a un consejo accionable sin marcas (saldo, conexión,
+  rama, clave).
+- El sufijo del sistema debe pedir tono natural: decir qué revisará, resumir qué
+  hizo y, si el modo automático está apagado, preguntar si se prepara el PR. No
+  debe mencionar marcas, herramientas ni plataformas.
 - Eventos: ordenar por `timestamp`; deduplicar por `id`.
 
 ## Verificación
@@ -143,14 +156,15 @@ servidor local que simula Supabase y OpenHands:
   Vault y Edge Function `create-user`.
 - OpenHands falso: `users/me`, repositorios, conversaciones, start-tasks, eventos y
   send-message.
-- Escenarios: superadmin (3 tarjetas sin alta, principal, asignar usuario/GitHub,
-  clave, switch auto, chat con repositorio), usuario normal (solo su cuenta,
-  selector de repositorio, sin Configuración), solo lectura (espejo, sin composer),
-  login, móvil.
-- Comprobar que el HTML visible no contiene `superadmin`, `admin`, `dev1` ni
-  `dev2`; que no existen `#account-key`, `#account-slug`, `#account-repo` ni
-  `#user-role`; que sí existe `#repo-select` en el chat; y que no hay desbordamiento
-  horizontal en móvil.
+- Escenarios: superadmin (3 tarjetas sin alta, principal, asignar usuario/cuenta
+  de repositorios, clave, switch auto, chat con repositorio), usuario normal (solo
+  su cuenta, selector de repositorio, sin Configuración), solo lectura (espejo, sin
+  composer), login, móvil.
+- Comprobar que el HTML visible no contiene `OpenHands`, `GitHub` ni `Supabase`; que
+  no hay bienvenida, sugerencias, atajo de teclado, `#quick-actions`, `#action-pr`
+  ni `#action-main`; que no aparecen avisos de cuenta/clave/repositorio; que no
+  existen `#account-key`, `#account-slug`, `#account-repo` ni `#user-role`; que sí
+  existe `#repo-select` en el chat; y que no hay desbordamiento horizontal en móvil.
 
 El arnés vive en `/tmp/menutech-test` (no se versiona). Comando:
 
@@ -168,9 +182,11 @@ node test.mjs
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Crear usuarios desde Configuración con `create-user` desplegada, o desde
    Authentication.
-4. En Configuración, asignar usuario y GitHub en cada cuenta, pegar la clave y
-   pulsar **Guardar clave**. No hay botón de alta: las cuentas ya deben existir.
-5. Conectar GitHub dentro de cada cuenta de OpenHands. En Configuración se puede
-   fijar un repositorio por defecto; en el chat cada persona elige el suyo.
+4. En Configuración, asignar usuario y cuenta de repositorios en cada cuenta,
+   pegar la clave y pulsar **Guardar clave**. No hay botón de alta: las cuentas ya
+   deben existir.
+5. Conectar la cuenta de repositorios dentro de cada cuenta interna. En
+   Configuración se puede fijar un repositorio por defecto; en el chat cada persona
+   elige el suyo.
 
 Detalle completo en `supabase/README.md`.

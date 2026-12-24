@@ -1,8 +1,8 @@
 import {
   AUTH,
   OhClient,
-  SUPABASE_USERS_URL,
   accountLabel,
+  cleanBrandText,
   createKeyLoader,
   dbCreateUser,
   dbSetSecret,
@@ -29,7 +29,6 @@ const nodes = {
   userPassword: document.getElementById('user-password'),
   userSubmit: document.getElementById('user-submit'),
   userError: document.getElementById('user-error'),
-  supabaseUsers: document.getElementById('supabase-users'),
   userList: document.getElementById('user-list'),
   accountList: document.getElementById('account-list'),
   accountsRefresh: document.getElementById('accounts-refresh'),
@@ -50,7 +49,6 @@ function setError(node, message = '') {
 
 function renderNav() {
   nodes.navEmail.textContent = ctx?.profile?.email ?? '';
-  nodes.supabaseUsers.href = SUPABASE_USERS_URL;
 }
 
 function mainAccount() {
@@ -73,7 +71,7 @@ function orderedAccounts() {
 }
 
 function ownerName(profile) {
-  return profile?.display_name || profile?.email || 'Usuario';
+  return cleanBrandText(profile?.display_name || profile?.email || 'Usuario');
 }
 
 function displayOwner(account) {
@@ -84,7 +82,7 @@ function displayOwner(account) {
 function assignedApiNames(profileId) {
   return accounts
     .filter((account) => account.owner_id === profileId && (isMainAccount(account) || profileId !== ctx?.profile?.id))
-    .map((account) => account.label || accountLabel(account));
+    .map((account) => cleanBrandText(account.label || accountLabel(account)));
 }
 
 function ownerOptions(account) {
@@ -122,7 +120,7 @@ function renderUsers() {
       el(`
         <div class="user-row">
           <div class="user-main">
-            <div class="user-name">${escapeHtml(profile.display_name || profile.email || 'Usuario')}${isMe ? ' · Tú' : ''}</div>
+            <div class="user-name">${escapeHtml(cleanBrandText(profile.display_name || profile.email || 'Usuario'))}${isMe ? ' · Tú' : ''}</div>
             <div class="user-sub">${escapeHtml(profile.email || '')}</div>
           </div>
           <span class="user-api">${apis.length ? `Cuenta: ${escapeHtml(apis.join(', '))}` : 'Sin cuenta'}</span>
@@ -181,8 +179,8 @@ function keyBlock(account, hasKey, editingKey) {
       </div>`;
   }
 
-  const label = hasKey ? 'Nueva clave' : 'Clave de OpenHands';
-  const placeholder = hasKey ? 'Pega la nueva clave' : 'Pega la API key de OpenHands';
+  const label = hasKey ? 'Nueva clave' : 'Clave de la cuenta';
+  const placeholder = hasKey ? 'Pega la nueva clave' : 'Pega la clave de la cuenta';
   const cancel = hasKey
     ? `<button class="btn btn-sm btn-ghost" type="button" data-action="cancel-key" data-id="${id}">Cancelar</button>`
     : '';
@@ -201,7 +199,7 @@ function renderAccounts() {
   nodes.accountList.innerHTML = '';
   const list = orderedAccounts();
   if (!list.length) {
-    nodes.accountList.append(el('<p class="hint">No hay cuentas de OpenHands.</p>'));
+    nodes.accountList.append(el('<p class="hint">No hay cuentas.</p>'));
     return;
   }
 
@@ -216,7 +214,7 @@ function renderAccounts() {
         <div class="account-top">
           <div>
             <div class="account-name">
-              ${escapeHtml(account.label || accountLabel(account))}
+              ${escapeHtml(cleanBrandText(account.label || accountLabel(account)))}
               ${main ? '<span class="pill is-ok">Principal</span>' : ''}
             </div>
             <div class="account-owner">Usuario: ${escapeHtml(owner ? ownerName(owner) : 'Sin asignar')}</div>
@@ -232,7 +230,7 @@ function renderAccounts() {
             </select>
           </label>
           <label class="field">
-            <span>Cuenta de GitHub</span>
+            <span>Cuenta de repositorios</span>
             <input data-action="github" data-id="${escapeHtml(account.id)}" value="${escapeHtml(account.github_login || '')}" placeholder="@usuario" autocomplete="off" />
           </label>
         </div>
@@ -242,12 +240,12 @@ function renderAccounts() {
 
         <label class="switch-field">
           <span class="switch-text">
-            <span class="switch-title">Publicar directo en main</span>
-            <span class="hint">Si está activo, el agente sube los cambios sin Pull Request.</span>
+            <span class="switch-title">Publicar directo en la rama principal</span>
+            <span class="hint">Si está activo, los cambios se suben directo a la rama principal.</span>
           </span>
           <input class="switch" type="checkbox" data-action="auto" data-id="${escapeHtml(account.id)}" ${account.auto_main ? 'checked' : ''} />
         </label>
-        <p class="hint">Solo tú puedes activar la publicación directa en main.</p>
+        <p class="hint">Solo tú puedes activar la publicación directa en la rama principal.</p>
       </article>
     `);
     nodes.accountList.append(card);
@@ -301,13 +299,13 @@ async function handleCreateUser(event) {
 async function saveAccountKey(account, input, button) {
   const value = input.value.trim();
   if (!value) {
-    toast('Pega la clave de OpenHands.', { type: 'error' });
+    toast('Pega la clave de la cuenta.', { type: 'error' });
     input.focus();
     return;
   }
   const secretName = secretNameOf(account);
   if (!secretName) {
-    toast('Esta API no tiene nombre de clave. Edítala y guarda de nuevo.', { type: 'error' });
+    toast('Esta cuenta no tiene nombre de clave. Guarda la clave de nuevo.', { type: 'error' });
     return;
   }
   input.disabled = true;
@@ -369,7 +367,7 @@ async function loadReposForAccount(account) {
     toast(
       items.length
         ? 'Repositorios cargados.'
-        : 'Esta cuenta no tiene repositorios. Conecta GitHub en OpenHands.',
+        : 'Esta cuenta no tiene repositorios. Revisa su conexión.',
       { type: items.length ? 'success' : 'error' },
     );
   } catch (error) {
@@ -405,12 +403,12 @@ async function handleGithubChange(event) {
   input.disabled = true;
   try {
     await dbUpdateAccount(account.id, { github_login: value });
-    toast('Cuenta de GitHub guardada.', { type: 'success' });
+    toast('Cuenta de repositorios guardada.', { type: 'success' });
     await refresh();
   } catch (error) {
     input.disabled = false;
     input.value = account.github_login ?? '';
-    toast(friendlyError(error, 'No se pudo guardar la cuenta de GitHub.'), { type: 'error' });
+    toast(friendlyError(error, 'No se pudo guardar la cuenta de repositorios.'), { type: 'error' });
   }
 }
 
@@ -442,7 +440,7 @@ async function handleAutoChange(event) {
   input.disabled = true;
   try {
     await dbUpdateAccount(account.id, { auto_main: next });
-    toast(next ? 'Publicará directo en main.' : 'Publicará con Pull Request.', { type: 'success' });
+    toast(next ? 'Publicará directo en la rama principal.' : 'Publicará con una propuesta de cambios.', { type: 'success' });
     await refresh();
   } catch (error) {
     input.checked = !next;
@@ -499,7 +497,7 @@ function bind() {
 
 async function boot() {
   if (!AUTH) {
-    document.body.innerHTML = '<div class="page-center"><div class="card fatal-card"><h1>Falta configurar Supabase</h1><p>Revisa <code>docs/assets/js/config.js</code>.</p></div></div>';
+    document.body.innerHTML = '<div class="page-center"><div class="card fatal-card"><h1>Falta configurar la conexión interna</h1><p>Revisa <code>docs/assets/js/config.js</code>.</p></div></div>';
     return;
   }
   try {
@@ -528,7 +526,7 @@ async function boot() {
         <div class="card fatal-card">
           <div class="auth-brand">MenutechIA</div>
           <h1>No se pudo abrir Configuración</h1>
-          <p class="muted">${escapeHtml(friendlyError(error, 'Revisa las migraciones de Supabase.'))}</p>
+          <p class="muted">${escapeHtml(friendlyError(error, 'Revisa la configuración interna.'))}</p>
           <a class="btn btn-primary" href="login.html">Volver a entrar</a>
         </div>
       </div>`;

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Configuración · MenutechIA</title>
-    <meta name="description" content="Usuarios y cuentas de OpenHands" />
+    <meta name="description" content="Usuarios y cuentas" />
     <meta name="theme-color" content="#faf7f2" />
     <link rel="stylesheet" href="assets/styles.css" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
@@ -26,8 +26,8 @@
       <div class="page-title">
         <h1>Configuración</h1>
         <p class="muted">
-          Crea la persona y deja listas sus cuentas de OpenHands. El chat solo
-          mostrará las conversaciones.
+          Crea la persona y deja listas sus cuentas. El chat solo mostrará las
+          conversaciones.
         </p>
       </div>
 
@@ -57,14 +57,11 @@
           </div>
           <div class="form-actions">
             <button class="btn btn-primary" id="user-submit" type="submit">Crear usuario</button>
-            <a class="btn btn-ghost" id="supabase-users" href="https://supabase.com/dashboard" target="_blank" rel="noopener">
-              Abrir Authentication
-            </a>
           </div>
         </form>
         <div class="form-error hidden" id="user-error" role="alert"></div>
         <p class="hint" id="user-hint">
-          Si no puedes crear usuarios aquí, créalos en Supabase Authentication y vuelve a esta página.
+          Si no puedes crear usuarios aquí, pide ayuda a quien administra la cuenta.
         </p>
 
         <div class="user-list" id="user-list"></div>
@@ -75,20 +72,12 @@
           <div class="section-heading">
             <span class="step-badge">2</span>
             <div>
-              <h2>Cuentas de OpenHands</h2>
-              <p class="hint">Cada cuenta tiene su clave, su usuario y su GitHub. El repositorio se puede cambiar desde el chat.</p>
+              <h2>Cuentas</h2>
+              <p class="hint">Cada cuenta tiene su clave y su usuario. El repositorio se puede cambiar desde el chat.</p>
             </div>
           </div>
           <button class="btn btn-sm btn-ghost" id="accounts-refresh" type="button">Actualizar</button>
         </div>
-
-        <details class="help">
-          <summary>¿Cómo consigo la clave de OpenHands?</summary>
-          <p>
-            Entra en <a href="https://app.all-hands.dev/settings" target="_blank" rel="noopener">OpenHands → Settings</a>,
-            crea una API key y pégala en la tarjeta de la cuenta. No tienes que escribir SQL ni tocar Supabase.
-          </p>
-        </details>
 
         <div class="account-list" id="account-list"></div>
       </section>
