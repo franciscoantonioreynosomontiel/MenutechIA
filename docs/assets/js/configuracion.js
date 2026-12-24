@@ -1,11 +1,9 @@
 import {
   AUTH,
-  DEFAULT_OH_BASE,
   OhClient,
   SUPABASE_USERS_URL,
   accountLabel,
   createKeyLoader,
-  dbCreateAccount,
   dbCreateUser,
   dbSetSecret,
   dbUpdateAccount,
@@ -31,16 +29,8 @@ const nodes = {
   userPassword: document.getElementById('user-password'),
   userSubmit: document.getElementById('user-submit'),
   userError: document.getElementById('user-error'),
-  userHint: document.getElementById('user-hint'),
   supabaseUsers: document.getElementById('supabase-users'),
   userList: document.getElementById('user-list'),
-  accountForm: document.getElementById('account-form'),
-  accountId: document.getElementById('account-id'),
-  accountLabel: document.getElementById('account-label'),
-  accountOwner: document.getElementById('account-owner'),
-  accountSubmit: document.getElementById('account-submit'),
-  accountReset: document.getElementById('account-reset'),
-  accountError: document.getElementById('account-error'),
   accountList: document.getElementById('account-list'),
   accountsRefresh: document.getElementById('accounts-refresh'),
 };
@@ -50,7 +40,6 @@ let profiles = [];
 let accounts = [];
 let secrets = new Map();
 let keyStatus = new Map();
-let editingId = null;
 const reposByAccount = new Map();
 const keyEdit = new Set();
 
@@ -59,20 +48,64 @@ function setError(node, message = '') {
   node.classList.toggle('hidden', !message);
 }
 
-function clearErrors() {
-  setError(nodes.userError);
-  setError(nodes.accountError);
-}
-
 function renderNav() {
   nodes.navEmail.textContent = ctx?.profile?.email ?? '';
   nodes.supabaseUsers.href = SUPABASE_USERS_URL;
 }
 
+function mainAccount() {
+  return (
+    accounts.find((account) => /principal/i.test(account?.label ?? '') || account?.slug === 'principal') ??
+    accounts[0] ??
+    null
+  );
+}
+
+function isMainAccount(account) {
+  return Boolean(account) && account.id === mainAccount()?.id;
+}
+
+function orderedAccounts() {
+  return [...accounts].sort((a, b) => {
+    if (isMainAccount(a) !== isMainAccount(b)) return isMainAccount(a) ? -1 : 1;
+    return String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''));
+  });
+}
+
+function ownerName(profile) {
+  return profile?.display_name || profile?.email || 'Usuario';
+}
+
+function displayOwner(account) {
+  if (!isMainAccount(account) && account.owner_id === ctx?.profile?.id) return null;
+  return ownerOf(account, profiles);
+}
+
 function assignedApiNames(profileId) {
   return accounts
-    .filter((account) => account.owner_id === profileId)
+    .filter((account) => account.owner_id === profileId && (isMainAccount(account) || profileId !== ctx?.profile?.id))
     .map((account) => account.label || accountLabel(account));
+}
+
+function ownerOptions(account) {
+  if (isMainAccount(account)) {
+    const owner = displayOwner(account);
+    return `<option value="${escapeHtml(account.owner_id ?? '')}" selected>${escapeHtml(owner ? ownerName(owner) : 'Tú')}</option>`;
+  }
+
+  const current = account.owner_id === ctx?.profile?.id ? '' : account.owner_id;
+  const options = ['<option value="">Sin asignar</option>'];
+  for (const profile of profiles) {
+    if (profile.role === 'admin') continue;
+    options.push(
+      `<option value="${escapeHtml(profile.id)}" ${profile.id === current ? 'selected' : ''}>${escapeHtml(ownerName(profile))}</option>`,
+    );
+  }
+  if (current && !profiles.some((profile) => profile.id === current && profile.role !== 'admin')) {
+    const profile = profiles.find((item) => item.id === current);
+    if (profile) options.push(`<option value="${escapeHtml(profile.id)}" selected>${escapeHtml(ownerName(profile))}</option>`);
+  }
+  return options.join('');
 }
 
 function renderUsers() {
@@ -92,30 +125,10 @@ function renderUsers() {
             <div class="user-name">${escapeHtml(profile.display_name || profile.email || 'Usuario')}${isMe ? ' · Tú' : ''}</div>
             <div class="user-sub">${escapeHtml(profile.email || '')}</div>
           </div>
-          <span class="user-api">${apis.length ? `API: ${escapeHtml(apis.join(', '))}` : 'Sin API'}</span>
+          <span class="user-api">${apis.length ? `Cuenta: ${escapeHtml(apis.join(', '))}` : 'Sin cuenta'}</span>
         </div>
       `),
     );
-  }
-}
-
-function renderOwners() {
-  const selected = nodes.accountOwner.value;
-  nodes.accountOwner.innerHTML = '';
-  for (const profile of profiles) {
-    if (profile.role === 'admin' && profile.id !== ctx?.profile?.id) continue;
-    const option = document.createElement('option');
-    option.value = profile.id;
-    option.textContent = profile.display_name || profile.email || 'Usuario';
-    nodes.accountOwner.append(option);
-  }
-  if (selected && profiles.some((profile) => profile.id === selected)) {
-    nodes.accountOwner.value = selected;
-  } else if (editingId) {
-    const account = accounts.find((item) => item.id === editingId);
-    if (account?.owner_id) nodes.accountOwner.value = account.owner_id;
-  } else if (ctx?.profile?.id) {
-    nodes.accountOwner.value = ctx.profile.id;
   }
 }
 
@@ -135,15 +148,27 @@ function repoOptions(account) {
     list.unshift({ full_name: stored, name: repoName({ full_name: stored }) });
   }
   return [
-    '<option value="">Elige un repositorio</option>',
+    '<option value="">Sin repositorio fijo</option>',
     ...list.map((repo) => `<option value="${escapeHtml(repo.full_name)}" ${repo.full_name === stored ? 'selected' : ''}>${escapeHtml(repoName(repo))}</option>`),
   ].join('');
 }
 
 function accountStatus(account, hasKey) {
   if (!hasKey) return { label: 'Falta clave', className: 'is-warn' };
-  if (!account.default_repository) return { label: 'Falta repositorio', className: 'is-warn' };
   return { label: 'Lista', className: 'is-ok' };
+}
+
+function repoBlock(account, hasKey) {
+  if (!hasKey) return '<p class="hint">Guarda la clave para cargar los repositorios.</p>';
+  return `
+    <div class="repo-row">
+      <label class="repo-field">
+        <span>Repositorio por defecto</span>
+        <select data-action="repo" data-id="${escapeHtml(account.id)}">${repoOptions(account)}</select>
+      </label>
+      <button class="btn btn-sm" type="button" data-action="repos" data-id="${escapeHtml(account.id)}">Cargar repositorios</button>
+    </div>
+    <p class="hint">Puedes dejarlo vacío: cada persona elige el repositorio desde el chat.</p>`;
 }
 
 function keyBlock(account, hasKey, editingKey) {
@@ -174,37 +199,47 @@ function keyBlock(account, hasKey, editingKey) {
 
 function renderAccounts() {
   nodes.accountList.innerHTML = '';
-  if (!accounts.length) {
-    nodes.accountList.append(el('<p class="hint">Todavía no hay APIs. Crea la primera arriba.</p>'));
+  const list = orderedAccounts();
+  if (!list.length) {
+    nodes.accountList.append(el('<p class="hint">No hay cuentas de OpenHands.</p>'));
     return;
   }
 
-  for (const account of accounts) {
-    const owner = ownerOf(account, profiles);
+  for (const account of list) {
+    const main = isMainAccount(account);
+    const owner = displayOwner(account);
     const hasKey = Boolean(keyStatus.get(account.id));
     const status = accountStatus(account, hasKey);
-    const repoBlock = hasKey
-      ? `
-        <div class="repo-row">
-          <label class="repo-field">
-            <span>Repositorio</span>
-            <select data-action="repo" data-id="${escapeHtml(account.id)}">${repoOptions(account)}</select>
-          </label>
-          <button class="btn btn-sm" type="button" data-action="repos" data-id="${escapeHtml(account.id)}">Cargar repositorios</button>
-        </div>`
-      : '<p class="hint">Guarda la clave para cargar el repositorio.</p>';
 
     const card = el(`
-      <article class="account-card">
+      <article class="account-card ${main ? 'is-main' : ''}">
         <div class="account-top">
           <div>
-            <div class="account-name">${escapeHtml(account.label || accountLabel(account))}</div>
-            <div class="account-owner">Usuario: ${escapeHtml(owner?.display_name || owner?.email || 'Sin asignar')}</div>
+            <div class="account-name">
+              ${escapeHtml(account.label || accountLabel(account))}
+              ${main ? '<span class="pill is-ok">Principal</span>' : ''}
+            </div>
+            <div class="account-owner">Usuario: ${escapeHtml(owner ? ownerName(owner) : 'Sin asignar')}</div>
           </div>
           <span class="pill ${status.className}">${status.label}</span>
         </div>
+
+        <div class="account-fields">
+          <label class="field">
+            <span>Usuario</span>
+            <select data-action="owner" data-id="${escapeHtml(account.id)}" ${main ? 'disabled' : ''}>
+              ${ownerOptions(account)}
+            </select>
+          </label>
+          <label class="field">
+            <span>Cuenta de GitHub</span>
+            <input data-action="github" data-id="${escapeHtml(account.id)}" value="${escapeHtml(account.github_login || '')}" placeholder="@usuario" autocomplete="off" />
+          </label>
+        </div>
+
         ${keyBlock(account, hasKey, keyEdit.has(account.id))}
-        ${repoBlock}
+        ${repoBlock(account, hasKey)}
+
         <label class="switch-field">
           <span class="switch-text">
             <span class="switch-title">Publicar directo en main</span>
@@ -212,66 +247,11 @@ function renderAccounts() {
           </span>
           <input class="switch" type="checkbox" data-action="auto" data-id="${escapeHtml(account.id)}" ${account.auto_main ? 'checked' : ''} />
         </label>
-        <div class="row">
-          <button class="btn btn-sm" type="button" data-action="edit" data-id="${escapeHtml(account.id)}">Editar</button>
-        </div>
+        <p class="hint">Solo tú puedes activar la publicación directa en main.</p>
       </article>
     `);
     nodes.accountList.append(card);
   }
-}
-
-function fillAccountForm(account) {
-  editingId = account.id;
-  clearErrors();
-  nodes.accountId.value = account.id;
-  nodes.accountLabel.value = account.label ?? '';
-  renderOwners();
-  nodes.accountOwner.value = account.owner_id ?? '';
-  nodes.accountForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-function resetAccountForm() {
-  editingId = null;
-  keyEdit.clear();
-  nodes.accountForm.reset();
-  nodes.accountId.value = '';
-  renderOwners();
-  if (ctx?.profile?.id) nodes.accountOwner.value = ctx.profile.id;
-  setError(nodes.accountError);
-}
-
-function slugify(value) {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 30);
-}
-
-function uniqueSlug(label) {
-  const base = slugify(label) || 'api';
-  let slug = base;
-  let index = 2;
-  while (accounts.some((account) => account.slug === slug)) {
-    slug = `${base.slice(0, 26)}-${index}`;
-    index += 1;
-  }
-  return slug;
-}
-
-function uniqueSecretName(slug) {
-  const base = `OH_KEY_${slug.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
-  const used = new Set([...secrets.values()]);
-  let name = base;
-  let index = 2;
-  while (used.has(name)) {
-    name = `${base}_${index}`;
-    index += 1;
-  }
-  return name;
 }
 
 async function refresh() {
@@ -291,7 +271,6 @@ async function refresh() {
   keyStatus = new Map(entries);
   renderNav();
   renderUsers();
-  renderOwners();
   renderAccounts();
 }
 
@@ -316,50 +295,6 @@ async function handleCreateUser(event) {
   } finally {
     nodes.userSubmit.disabled = false;
     nodes.userSubmit.textContent = 'Crear usuario';
-  }
-}
-
-async function handleSaveAccount(event) {
-  event.preventDefault();
-  setError(nodes.accountError);
-  nodes.accountSubmit.disabled = true;
-  nodes.accountSubmit.textContent = 'Guardando…';
-  try {
-    const label = nodes.accountLabel.value.trim();
-    const ownerId = nodes.accountOwner.value;
-    if (!label) throw new Error('El nombre de la API es obligatorio.');
-    if (!ownerId) throw new Error('Elige el usuario que usará esta API.');
-
-    if (editingId) {
-      const existing = accounts.find((account) => account.id === editingId);
-      await dbUpdateAccount(editingId, {
-        label,
-        owner_id: ownerId,
-        base_url: existing?.base_url || DEFAULT_OH_BASE,
-      });
-      toast('API actualizada.', { type: 'success' });
-    } else {
-      const slug = uniqueSlug(label);
-      const secretName = uniqueSecretName(slug);
-      await dbCreateAccount({
-        label,
-        slug,
-        owner_id: ownerId,
-        vault_secret_name: secretName,
-        base_url: DEFAULT_OH_BASE,
-        auto_main: false,
-        is_active: true,
-      });
-      toast('API creada. Ahora guarda su clave.', { type: 'success' });
-    }
-
-    resetAccountForm();
-    await refresh();
-  } catch (error) {
-    setError(nodes.accountError, friendlyError(error, 'No se pudo guardar la API.'));
-  } finally {
-    nodes.accountSubmit.disabled = false;
-    nodes.accountSubmit.textContent = 'Guardar API';
   }
 }
 
@@ -405,9 +340,7 @@ async function handleAccountAction(event) {
   if (!button) return;
   const account = accounts.find((item) => item.id === button.dataset.id);
   if (!account) return;
-  if (button.dataset.action === 'edit') {
-    fillAccountForm(account);
-  } else if (button.dataset.action === 'repos') {
+  if (button.dataset.action === 'repos') {
     await loadReposForAccount(account);
   } else if (button.dataset.action === 'change-key') {
     keyEdit.add(account.id);
@@ -424,7 +357,7 @@ async function handleAccountAction(event) {
 
 async function loadReposForAccount(account) {
   if (!keyStatus.get(account.id)) {
-    toast('Guarda primero la clave de esta API.', { type: 'error' });
+    toast('Guarda primero la clave de esta cuenta.', { type: 'error' });
     return;
   }
   try {
@@ -436,11 +369,48 @@ async function loadReposForAccount(account) {
     toast(
       items.length
         ? 'Repositorios cargados.'
-        : 'Esta API no tiene repositorios. Conecta GitHub en OpenHands.',
+        : 'Esta cuenta no tiene repositorios. Conecta GitHub en OpenHands.',
       { type: items.length ? 'success' : 'error' },
     );
   } catch (error) {
     toast(friendlyError(error, 'No se pudieron cargar los repositorios.'), { type: 'error' });
+  }
+}
+
+async function handleOwnerChange(event) {
+  const select = event.target.closest('select[data-action="owner"]');
+  if (!select || select.disabled) return;
+  const account = accounts.find((item) => item.id === select.dataset.id);
+  if (!account) return;
+  const ownerId = select.value || ctx.profile.id;
+  if (ownerId === account.owner_id) return;
+  select.disabled = true;
+  try {
+    await dbUpdateAccount(account.id, { owner_id: ownerId });
+    toast(select.value ? 'Usuario actualizado.' : 'Cuenta sin asignar.', { type: 'success' });
+    await refresh();
+  } catch (error) {
+    select.disabled = false;
+    toast(friendlyError(error, 'No se pudo asignar el usuario.'), { type: 'error' });
+  }
+}
+
+async function handleGithubChange(event) {
+  const input = event.target.closest('input[data-action="github"]');
+  if (!input) return;
+  const account = accounts.find((item) => item.id === input.dataset.id);
+  if (!account) return;
+  const value = input.value.trim() || null;
+  if (value === (account.github_login ?? null)) return;
+  input.disabled = true;
+  try {
+    await dbUpdateAccount(account.id, { github_login: value });
+    toast('Cuenta de GitHub guardada.', { type: 'success' });
+    await refresh();
+  } catch (error) {
+    input.disabled = false;
+    input.value = account.github_login ?? '';
+    toast(friendlyError(error, 'No se pudo guardar la cuenta de GitHub.'), { type: 'error' });
   }
 }
 
@@ -454,7 +424,7 @@ async function handleRepoChange(event) {
   select.disabled = true;
   try {
     await dbUpdateAccount(account.id, { default_repository: value });
-    toast(value ? 'Repositorio guardado.' : 'Repositorio quitado.', { type: 'success' });
+    toast(value ? 'Repositorio guardado.' : 'Repositorio por defecto quitado.', { type: 'success' });
     await refresh();
   } catch (error) {
     select.disabled = false;
@@ -465,7 +435,7 @@ async function handleRepoChange(event) {
 
 async function handleAutoChange(event) {
   const input = event.target.closest('input[data-action="auto"]');
-  if (!input) return;
+  if (!input || !isSuperadmin(ctx?.profile)) return;
   const account = accounts.find((item) => item.id === input.dataset.id);
   if (!account) return;
   const next = input.checked;
@@ -482,6 +452,18 @@ async function handleAutoChange(event) {
   }
 }
 
+function handleAccountChange(event) {
+  if (event.target.closest('select[data-action="owner"]')) {
+    handleOwnerChange(event);
+  } else if (event.target.closest('input[data-action="github"]')) {
+    handleGithubChange(event);
+  } else if (event.target.closest('select[data-action="repo"]')) {
+    handleRepoChange(event);
+  } else if (event.target.closest('input[data-action="auto"]')) {
+    handleAutoChange(event);
+  }
+}
+
 function handleKeyEnter(event) {
   if (event.key !== 'Enter') return;
   const input = event.target.closest('input[data-action="key"]');
@@ -492,9 +474,8 @@ function handleKeyEnter(event) {
 
 function bind() {
   nodes.userForm.addEventListener('submit', handleCreateUser);
-  nodes.accountForm.addEventListener('submit', handleSaveAccount);
-  nodes.accountReset.addEventListener('click', resetAccountForm);
   nodes.accountList.addEventListener('click', handleAccountAction);
+  nodes.accountList.addEventListener('change', handleAccountChange);
   nodes.accountList.addEventListener('keydown', handleKeyEnter);
   nodes.accountsRefresh.addEventListener('click', async () => {
     nodes.accountsRefresh.disabled = true;
@@ -507,8 +488,6 @@ function bind() {
       nodes.accountsRefresh.disabled = false;
     }
   });
-  nodes.accountList.addEventListener('change', handleAutoChange);
-  nodes.accountList.addEventListener('change', handleRepoChange);
   nodes.logout.addEventListener('click', async () => {
     await signOut();
     location.replace('login.html');
@@ -542,7 +521,6 @@ async function boot() {
       return;
     }
     bind();
-    resetAccountForm();
     await refresh();
   } catch (error) {
     document.body.innerHTML = `

@@ -8,13 +8,13 @@ aislamiento por usuario y claves de OpenHands en Vault.
 Solo objetos con prefijo `mt_` y funciones `mt_*`:
 
 - `mt_profiles`: usuario, correo y perfil de acceso.
-- `mt_openhands_accounts`: nombre de la API, dueño, URL de OpenHands, modo
+- `mt_openhands_accounts`: nombre de la cuenta, dueño, URL de OpenHands, modo
   automático, estado y nombre del secreto en Vault. **No guarda la clave.**
 - `mt_conversations` y `mt_messages`: espejo limpio para la vista de solo lectura.
-- `mt_account_key(account_id)`: devuelve la clave solo a quien puede usar la API.
+- `mt_account_key(account_id)`: devuelve la clave solo a quien puede usar la cuenta.
 - `mt_set_secret(nombre, clave)`: guarda o rota una clave en Vault. Solo el
   administrador.
-- `mt_account_has_key(account_id)`: dice si una API tiene clave, sin devolverla.
+- `mt_account_has_key(account_id)`: dice si una cuenta tiene clave, sin devolverla.
 - Políticas RLS para que cada usuario vea únicamente lo que le corresponde.
 
 ## 1. Ejecutar las migraciones
@@ -28,7 +28,7 @@ supabase/migrations/003_menutech_admin_readonly.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
-un perfil de solo lectura use una API aunque quede a su nombre.
+un perfil de solo lectura use una cuenta aunque quede a su nombre.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.
@@ -37,7 +37,7 @@ Si el proyecto no tiene Vault habilitado, actívalo en
 
 Crea su usuario en **Authentication → Users** y confirma el correo. Luego ejecuta
 `bootstrap.example.sql` cambiando `ADMIN_EMAIL`. La plantilla solo crea o actualiza
-su perfil; no crea usuarios ni APIs de ejemplo.
+su perfil; no crea usuarios ni cuentas de ejemplo.
 
 Para una copia local con un correo real, usa `bootstrap.local.sql`. Ese archivo
 está en `.gitignore` y no se sube al repositorio.
@@ -64,14 +64,16 @@ una vez para que se cree su perfil.
 La interfaz no tiene registro público; desactiva **Allow new users to sign up** en
 **Authentication → Providers → Email**.
 
-## 4. Crear APIs y guardar sus claves
+## 4. Preparar las cuentas y guardar sus claves
 
-Entra en **Configuración → APIs de OpenHands**:
+Entra en **Configuración → Cuentas de OpenHands**. La app no crea cuentas nuevas:
+muestra las que ya existen en OpenHands.
 
-1. Escribe el nombre de la API y elige el usuario.
-2. Guarda. Aparece una tarjeta con el estado **Falta clave**.
-3. Pega la API key en **Clave de OpenHands** y pulsa **Guardar clave**.
-4. La tarjeta pasa a **Clave guardada**. La clave queda cifrada en Vault.
+1. En cada tarjeta, elige el usuario y escribe su cuenta de GitHub.
+2. Pega la API key en **Clave de OpenHands** y pulsa **Guardar clave**.
+3. La tarjeta pasa a **Clave guardada**. La clave queda cifrada en Vault.
+4. El repositorio por defecto es opcional; el chat puede usar cualquier repositorio
+   de esa cuenta de GitHub.
 
 La clave se envía a `mt_set_secret`, que solo puede ejecutar el administrador. No
 se guarda en `localStorage` ni se vuelve a mostrar. Opcional (avanzado), puedes
@@ -90,10 +92,10 @@ select vault.update_secret(
 
 ## 5. Conectar GitHub
 
-Cada API de OpenHands debe tener su cuenta de GitHub conectada en
-`app.all-hands.dev` → **Settings → Integrations**. En **Configuración → APIs de
-OpenHands**, pulsa **Cargar repositorios** y elige uno. El chat no muestra el
-repositorio ni sus rutas.
+Cada cuenta de OpenHands debe tener su cuenta de GitHub conectada en
+`app.all-hands.dev` → **Settings → Integrations**. En **Configuración → Cuentas de
+OpenHands** puedes cargar los repositorios y fijar uno por defecto. En el chat,
+cada persona puede cambiarlo entre todos los de su GitHub.
 
 ## Comprobar permisos
 
@@ -107,7 +109,7 @@ select * from public.mt_conversations;
 Con un perfil de solo lectura, esto debe fallar:
 
 ```sql
-select public.mt_account_key('ID_DE_UNA_API');
+select public.mt_account_key('ID_DE_UNA_CUENTA');
 ```
 
 ## Seguridad
@@ -115,8 +117,8 @@ select public.mt_account_key('ID_DE_UNA_API');
 - Las claves están en Vault, no en `localStorage`.
 - `mt_account_key` comprueba con `mt_can_use_account`: el administrador o el dueño
   con perfil distinto de solo lectura.
-- Un perfil de solo lectura no puede usar una API ni obtener su clave, aunque la
-  API quede a su nombre.
+- Un perfil de solo lectura no puede usar una cuenta ni obtener su clave, aunque la
+  cuenta quede a su nombre.
 - `mt_account_has_key` solo devuelve un booleano; nunca la clave.
 - `base_url` solo acepta `https://app.all-hands.dev` (o con barra final). Si algún
   día usas otro servidor, cambia la restricción `mt_openhands_accounts_base_url_check`.
@@ -124,14 +126,20 @@ select public.mt_account_key('ID_DE_UNA_API');
   nunca en el frontend.
 - No renombres ni borres las tablas `mt_*` con datos en producción sin hacer copia.
 
-## Añadir o quitar APIs
+## Añadir o quitar cuentas
 
-Para una API nueva:
+La interfaz no tiene botón para crear cuentas: se muestran las que ya existen. Si
+necesitas una cuarta, créala con SQL usando el perfil de quien administra como
+dueño provisional (luego se asigna desde Configuración):
 
-1. Crea el usuario en Configuración (o en Authentication).
-2. En Configuración, pulsa **Nueva API**, escribe el nombre y elige el usuario.
-3. Pega la clave en la tarjeta y pulsa **Guardar clave**.
-4. Conecta GitHub en OpenHands.
+```sql
+insert into public.mt_openhands_accounts
+  (label, slug, owner_id, github_login, vault_secret_name)
+values
+  ('Cuenta de Ana', 'cuenta-de-ana', 'UUID_DEL_SUPERADMIN', 'ana-gh', 'OH_KEY_ANA');
+```
 
-Para quitar una API, desactívala con `is_active = false` antes de borrarla. Así deja
-de aparecer sin perder el historial del espejo.
+Después entra en Configuración, asigna el usuario, pega la clave y conecta GitHub.
+
+Para quitar una cuenta, desactívala con `is_active = false` antes de borrarla. Así
+deja de aparecer sin perder el historial del espejo.

@@ -17,22 +17,23 @@ usa la service role para crear usuarios sin exponerla.
 La base conserva perfiles internos para RLS, pero **la interfaz no muestra
 etiquetas de rol, slugs ni identificadores**. Reglas visibles:
 
-- Quien administra ve todas las APIs y entra en Configuración.
-- Cada usuario ve solo su API y su chat.
-- Un perfil de solo lectura ve el espejo de conversaciones, sin poder usar APIs ni
-  obtener claves.
+- Quien administra ve todas las cuentas y entra en Configuración.
+- Cada usuario ve solo su cuenta y su chat; puede cambiar de repositorio entre los
+  de su cuenta de GitHub.
+- Un perfil de solo lectura ve el espejo de conversaciones, sin poder usar cuentas
+  ni obtener claves.
 
 ## Estructura
 
 ```text
 docs/index.html                 chat
 docs/login.html                 acceso
-docs/configuracion.html         administración (usuarios y APIs)
+docs/configuracion.html         administración (usuarios y cuentas)
 docs/assets/styles.css          tema claro con naranjas (#f97316)
 docs/assets/js/core.js          Supabase, auth, RLS, Vault, OhClient, formato
 docs/assets/js/login.js         lógica del login
 docs/assets/js/chat.js          chat limpio y espejo
-docs/assets/js/configuracion.js usuarios y APIs
+docs/assets/js/configuracion.js usuarios y cuentas
 docs/assets/js/util.js          escapeHtml, el, toast, relativeTime
 docs/assets/js/config.js        URL y anon key de Supabase
 docs/assets/js/vendor/supabase.js
@@ -72,28 +73,33 @@ Funciones clave:
 ## Flujo
 
 1. `login.html` autentica por correo/contraseña y redirige a `index.html`
-   (o a `configuracion.html` si el administrador aún no tiene APIs).
-2. `index.html` asegura el perfil y carga solo las APIs visibles por RLS.
-3. Al abrir una API usable, pide la clave a `mt_account_key` y valida con
-   `GET /users/me`.
-4. En Configuración se cargan los repositorios de la API y se guarda
-   `default_repository`. El chat no muestra ni pide repositorios; usa ese valor en
-   `selected_repository`.
+   (o a `configuracion.html` si el administrador aún no tiene cuentas).
+2. `index.html` asegura el perfil y carga solo las cuentas visibles por RLS.
+3. Al abrir una cuenta usable, pide la clave a `mt_account_key` y valida con
+   `GET /users/me`. El chat elige la cuenta principal (etiqueta con “principal” o
+   la primera) si no hay una guardada con clave.
+4. El chat carga los repositorios de la cuenta y muestra un selector. Configuración
+   solo puede fijar un `default_repository` opcional; el usuario puede cambiarlo.
+   La conversación usa el repositorio elegido en `selected_repository`.
 5. El perfil de solo lectura no pide clave; lee `mt_conversations`/`mt_messages`.
 6. El navegador del usuario sincroniza un espejo limpio de mensajes para que el
    perfil de solo lectura vea la actividad sin recibir la clave.
 7. Configuración tiene dos secciones: **Usuarios** (nombre, correo, contraseña) y
-   **APIs de OpenHands** (nombre, usuario asignado, clave, repositorio y modo
-   automático). La clave se pega en la tarjeta y se guarda con `mt_set_secret`; no
-   hay SQL visible. Los repositorios se cargan desde la tarjeta.
+   **Cuentas de OpenHands** (3 tarjetas; sin formulario de alta). Cada tarjeta tiene
+   usuario asignado, cuenta de GitHub, clave, repositorio por defecto y modo
+   automático. La principal se marca con una etiqueta y no se puede desasignar. Las
+   secundarias sin dueño muestran **Sin asignar** en lugar del nombre del superadmin.
+   La clave se pega en la tarjeta y se guarda con `mt_set_secret`; no hay SQL visible.
 8. Al terminar, `Crear Pull Request` o `Publicar en main` envían un mensaje normal.
-   El modo automático añade `system_message_suffix` para push a main.
+   El modo automático añade `system_message_suffix` para push a main. `Publicar en
+   main` y el interruptor automático son solo para superadmin; el automático empieza
+   apagado.
 
 ## Endpoints de OpenHands
 
 - `GET /api/v1/users/me`
 - `GET /api/v1/users/git-info`
-- `GET /api/v1/git/repositories/search?provider=github&limit=100` (Configuración)
+- `GET /api/v1/git/repositories/search?provider=github&limit=100` (chat y Configuración)
 - `GET /api/v1/app-conversations/search?limit=20`
 - `POST /api/v1/app-conversations` (`initial_message`, `selected_repository`,
   `system_message_suffix`)
@@ -108,10 +114,11 @@ Funciones clave:
   Se pegan en Configuración y se envían a `mt_set_secret` (Vault).
 - No mostrar “Vault”, SQL ni nombres internos de secretos en la interfaz. El campo
   se llama **Clave de OpenHands**.
-- No mostrar roles, slugs, IDs internos, rutas del repositorio ni terminal en la
-  interfaz. La API se muestra por `label`.
-- El chat no muestra ni pide repositorios. Se elige en Configuración y se guarda en
-  `default_repository`.
+- No mostrar roles, slugs, IDs internos, rutas absolutas ni terminal en la
+  interfaz. La cuenta se muestra por `label`; el nombre del repositorio sí aparece
+  en el selector del chat.
+- El chat muestra todos los repositorios de la cuenta y recuerda el último por
+  cuenta. `default_repository` es solo el valor inicial opcional.
 - No usar `user_metadata` para autorizar; el rol vive en `mt_profiles`.
 - No dar a los perfiles de solo lectura acceso a `mt_account_key`.
 - No tocar tablas existentes del proyecto Supabase. Todo lo nuevo usa `mt_`.
@@ -136,17 +143,19 @@ servidor local que simula Supabase y OpenHands:
   Vault y Edge Function `create-user`.
 - OpenHands falso: `users/me`, repositorios, conversaciones, start-tasks, eventos y
   send-message.
-- Escenarios: administrador (todas las APIs, Configuración, crear usuario/API,
-  cargar repositorios, switch auto), usuario normal (solo su API, sin
-  Configuración), solo lectura (espejo, sin composer), login, móvil.
+- Escenarios: superadmin (3 tarjetas sin alta, principal, asignar usuario/GitHub,
+  clave, switch auto, chat con repositorio), usuario normal (solo su cuenta,
+  selector de repositorio, sin Configuración), solo lectura (espejo, sin composer),
+  login, móvil.
 - Comprobar que el HTML visible no contiene `superadmin`, `admin`, `dev1` ni
-  `dev2`; que no existen `#account-key`, `#account-slug`, `#account-repo`,
-  `#user-role` ni `#repo-select`; y que no hay desbordamiento horizontal en móvil.
+  `dev2`; que no existen `#account-key`, `#account-slug`, `#account-repo` ni
+  `#user-role`; que sí existe `#repo-select` en el chat; y que no hay desbordamiento
+  horizontal en móvil.
 
-El arnés vive en `/tmp/menutech-test2` (no se versiona). Comando:
+El arnés vive en `/tmp/menutech-test` (no se versiona). Comando:
 
 ```bash
-cd /tmp/menutech-test2
+cd /tmp/menutech-test
 node server.mjs &
 node test.mjs
 ```
@@ -156,12 +165,12 @@ node test.mjs
 1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql` y
    `003_menutech_admin_readonly.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
-   local gitignored). La plantilla ya no crea usuarios ni APIs de ejemplo.
+   local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Crear usuarios desde Configuración con `create-user` desplegada, o desde
    Authentication.
-4. Crear APIs en Configuración con nombres reales, asignar usuario, pegar la clave
-   en la tarjeta y pulsar **Guardar clave**.
-5. Conectar GitHub dentro de cada API de OpenHands. En Configuración, pulsar
-   **Cargar repositorios** y elegir uno. El chat no muestra repositorios.
+4. En Configuración, asignar usuario y GitHub en cada cuenta, pegar la clave y
+   pulsar **Guardar clave**. No hay botón de alta: las cuentas ya deben existir.
+5. Conectar GitHub dentro de cada cuenta de OpenHands. En Configuración se puede
+   fijar un repositorio por defecto; en el chat cada persona elige el suyo.
 
 Detalle completo en `supabase/README.md`.

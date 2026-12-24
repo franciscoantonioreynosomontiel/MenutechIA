@@ -40,6 +40,10 @@ const state = {
   account: null,
   client: null,
   keyReady: false,
+  keyStatus: new Map(),
+  repo: null,
+  reposByAccount: new Map(),
+  repoError: '',
   history: [],
   conversation: null,
   events: new Map(),
@@ -58,6 +62,8 @@ let applyEpoch = 0;
 const nodes = {
   accountBox: document.getElementById('account-box'),
   accountSelect: document.getElementById('account-select'),
+  repoBox: document.getElementById('repo-box'),
+  repoSelect: document.getElementById('repo-select'),
   accountPill: document.getElementById('account-pill'),
   userEmail: document.getElementById('user-email'),
   configLink: document.getElementById('config-link'),
@@ -128,6 +134,90 @@ function accountName(account) {
   return account?.label || accountLabel(account);
 }
 
+function mainAccount() {
+  return (
+    state.accounts.find((account) => /principal/i.test(account?.label ?? '') || account?.slug === 'principal') ??
+    state.accounts[0] ??
+    null
+  );
+}
+
+function isMainAccount(account) {
+  return Boolean(account) && account.id === mainAccount()?.id;
+}
+
+function repoName(repo) {
+  return repo?.name || String(repo?.full_name ?? '').split('/').pop() || 'Repositorio';
+}
+
+function repoOptions(repos, current) {
+  const list = repos.slice();
+  if (current && !list.some((repo) => repo.full_name === current)) {
+    list.unshift({ full_name: current, name: repoName({ full_name: current }) });
+  }
+  return [
+    '<option value="">Elige un repositorio</option>',
+    ...list.map((repo) => `<option value="${escapeHtml(repo.full_name)}" ${repo.full_name === current ? 'selected' : ''}>${escapeHtml(repoName(repo))}</option>`),
+  ].join('');
+}
+
+function renderRepoSelector() {
+  const repos = state.account ? state.reposByAccount.get(state.account.id) ?? [] : [];
+  const show =
+    Boolean(state.account) &&
+    canUseAccount(state.account, state.ctx?.profile) &&
+    state.keyReady &&
+    (repos.length > 0 || Boolean(state.repo));
+  nodes.repoBox.classList.toggle('hidden', !show);
+  nodes.repoSelect.innerHTML = show ? repoOptions(repos, state.repo) : '';
+  nodes.repoSelect.disabled = !show || isBusy();
+  if (show) nodes.repoSelect.value = state.repo || '';
+}
+
+async function loadKeyStatus(accounts) {
+  const entries = await Promise.all(
+    accounts.map(async (account) => {
+      try {
+        const { data, error } = await AUTH.rpc('mt_account_has_key', { p_account_id: account.id });
+        return [account.id, error ? false : Boolean(data)];
+      } catch {
+        return [account.id, false];
+      }
+    }),
+  );
+  return new Map(entries);
+}
+
+async function loadRepositories(epoch) {
+  const account = state.account;
+  if (!account || !state.client || !state.keyReady) {
+    renderRepoSelector();
+    return;
+  }
+  let repos = state.reposByAccount.get(account.id);
+  if (!repos) {
+    try {
+      const data = await state.client.gitRepositories();
+      repos = data?.items ?? [];
+      state.reposByAccount.set(account.id, repos);
+    } catch (error) {
+      if (epoch !== null && epoch !== applyEpoch) return;
+      state.repoError = friendlyError(error, 'No se pudieron cargar los repositorios.');
+      repos = [];
+    }
+  }
+  if (epoch !== null && epoch !== applyEpoch) return;
+  const stored = localStorage.getItem(storageKey('repo', account.id));
+  const available = new Set(repos.map((repo) => repo.full_name));
+  state.repo =
+    (stored && (available.has(stored) || stored === account.default_repository) ? stored : null) ||
+    account.default_repository ||
+    repos[0]?.full_name ||
+    null;
+  renderRepoSelector();
+  updateComposer();
+}
+
 function renderUserChip() {
   nodes.userEmail.textContent = state.ctx?.profile?.email ?? '';
   nodes.configLink.classList.toggle('hidden', !isSuperadmin(state.ctx?.profile));
@@ -156,9 +246,17 @@ function renderHeader() {
 function preferredAccountId() {
   const profile = state.ctx?.profile;
   if (!profile) return null;
+  const hasKey = (id) => Boolean(state.keyStatus.get(id));
   const stored = localStorage.getItem(storageKey('account', profile.id));
-  if (stored && state.accounts.some((account) => account.id === stored)) return stored;
-  if (isSuperadmin(profile) || isAdmin(profile)) return state.accounts[0]?.id ?? null;
+  if (stored && state.accounts.some((account) => account.id === stored) && hasKey(stored)) return stored;
+
+  if (isSuperadmin(profile)) {
+    const main = state.accounts.find(isMainAccount);
+    if (main && hasKey(main.id)) return main.id;
+    const withKey = state.accounts.find((account) => hasKey(account.id));
+    return withKey?.id ?? main?.id ?? state.accounts[0]?.id ?? null;
+  }
+  if (isAdmin(profile)) return state.accounts[0]?.id ?? null;
   return state.accounts.find((account) => account.owner_id === profile.id)?.id ?? null;
 }
 
@@ -188,6 +286,17 @@ function renderHistory() {
   }
 }
 
+function rememberConversation(conversation) {
+  if (!conversation?.id) return;
+  const index = state.history.findIndex((item) => item.id === conversation.id);
+  if (index >= 0) {
+    state.history[index] = { ...state.history[index], ...conversation };
+  } else {
+    state.history = [conversation, ...state.history];
+  }
+  renderHistory();
+}
+
 function renderNotice(title, text, action = null) {
   const actionHtml = action
     ? `<a class="btn btn-sm btn-primary" href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a>`
@@ -210,11 +319,11 @@ function renderWelcome() {
   }
   if (!state.account) {
     renderNotice(
-      'Sin API de OpenHands',
+      'Sin cuenta de OpenHands',
       isAdmin(state.ctx?.profile)
         ? 'No hay cuentas para mostrar.'
         : isSuperadmin(state.ctx?.profile)
-          ? 'Crea una API en Configuración y asígnala a tu usuario.'
+          ? 'Abre Configuración y asígnala a tu usuario.'
           : 'Pide acceso a la persona que administra la cuenta.',
       isSuperadmin(state.ctx?.profile)
         ? { href: 'configuracion.html', label: 'Abrir Configuración' }
@@ -233,18 +342,19 @@ function renderWelcome() {
     renderNotice(
       'Cuenta sin clave',
       isSuperadmin(state.ctx?.profile)
-        ? 'Esta cuenta no tiene la clave de OpenHands. Añádela en Supabase Vault.'
+        ? 'Esta cuenta no tiene la clave de OpenHands. Añádela en Configuración o elige la cuenta principal en el selector.'
         : 'La cuenta todavía no está lista. Pide acceso a la persona que administra.',
       configActionForSuperadmin(),
     );
     return;
   }
-  if (!state.account.default_repository) {
+  if (!state.repo && !state.account.default_repository) {
     renderNotice(
-      'Falta el repositorio',
-      isSuperadmin(state.ctx?.profile)
-        ? 'Elige el repositorio de esta API en Configuración.'
-        : 'Pide a quien administra la cuenta que elija el repositorio.',
+      'Sin repositorio',
+      state.repoError ||
+        (isSuperadmin(state.ctx?.profile)
+          ? 'Conecta GitHub en OpenHands o elige un repositorio en la barra.'
+          : 'No hay repositorios disponibles. Pide acceso a quien administra la cuenta.'),
       configActionForSuperadmin(),
     );
     return;
@@ -359,14 +469,18 @@ function updateQuickActions() {
     state.keyReady &&
     Boolean(state.conversation?.id) &&
     !isBusy();
-  nodes.quickActions.classList.toggle('hidden', !show);
-  nodes.actionPR.classList.toggle('hidden', Boolean(state.account?.auto_main));
+  const autoMain = Boolean(state.account?.auto_main);
+  const showPR = !autoMain;
+  const showMain = isSuperadmin(state.ctx?.profile);
+  nodes.actionPR.classList.toggle('hidden', !showPR);
+  nodes.actionMain.classList.toggle('hidden', !showMain);
+  nodes.quickActions.classList.toggle('hidden', !show || (!showPR && !showMain));
 }
 
 function updateComposer() {
   const readonly = isReadonly();
   const canUse = canUseAccount(state.account, state.ctx?.profile);
-  const hasRepo = Boolean(state.account?.default_repository);
+  const hasRepo = Boolean(state.repo || state.account?.default_repository);
   const usable = canUse && state.keyReady && hasRepo;
   const busy = isBusy();
 
@@ -387,10 +501,11 @@ function updateComposer() {
   nodes.send.disabled = busy || !usable;
   nodes.prompt.disabled = state.starting || !usable;
   nodes.sending.classList.toggle('visible', busy);
+  nodes.repoSelect.disabled = busy || !state.keyReady;
   nodes.composerStatus.textContent = !state.keyReady
     ? 'Falta la clave de esta cuenta'
     : !hasRepo
-      ? 'Falta el repositorio'
+      ? 'No hay repositorio disponible'
       : busy
         ? 'Trabajando…'
         : '';
@@ -424,7 +539,7 @@ async function syncHistorySummaries() {
     oh_conversation_id: item.id,
     title: item.title ? String(item.title).slice(0, 200) : null,
     execution_status: item.execution_status ?? null,
-    selected_repository: item.selected_repository ?? state.account.default_repository ?? null,
+    selected_repository: item.selected_repository ?? state.repo ?? state.account.default_repository ?? null,
     updated_at: item.updated_at || new Date().toISOString(),
   }));
   await dbUpsertConversations(rows);
@@ -466,6 +581,12 @@ async function openConversation(id) {
     state.syncedEvents.clear();
     state.events.clear();
     state.notice = '';
+    rememberConversation(conversation);
+    if (conversation.selected_repository) {
+      state.repo = conversation.selected_repository;
+      localStorage.setItem(storageKey('repo', state.account.id), state.repo);
+    }
+    renderRepoSelector();
     renderHeader();
 
     const events = await state.client.searchEvents(id);
@@ -497,6 +618,11 @@ async function openMirrorConversation(id) {
       selected_repository: item.selected_repository,
       updated_at: item.updated_at,
     };
+    if (item.selected_repository) {
+      state.repo = item.selected_repository;
+      localStorage.setItem(storageKey('repo', state.account.id), state.repo);
+    }
+    renderRepoSelector();
     state.events.clear();
     for (const row of rows) {
       state.events.set(row.oh_event_id, {
@@ -585,8 +711,9 @@ async function waitForConversation(taskId) {
 
 async function startNewConversation(text) {
   if (!state.client || isReadonly()) return;
-  if (!state.account?.default_repository) {
-    state.notice = 'Falta el repositorio de esta API.';
+  const repository = state.repo || state.account?.default_repository || null;
+  if (!repository) {
+    state.notice = 'No hay repositorio disponible. Elige uno en la barra.';
     renderEvents();
     updateComposer();
     return;
@@ -606,7 +733,12 @@ async function startNewConversation(text) {
     llm_message: { role: 'user', content: [{ type: 'text', text }] },
     timestamp: new Date().toISOString(),
   });
-  state.conversation = { id: null, title: text.slice(0, 80), execution_status: 'starting' };
+  state.conversation = {
+    id: null,
+    title: text.slice(0, 80),
+    execution_status: 'starting',
+    selected_repository: repository,
+  };
   setStatus('starting', 'Preparando…');
   renderHeader();
   renderHistory();
@@ -616,7 +748,7 @@ async function startNewConversation(text) {
   try {
     const task = await state.client.startConversation({
       initial_message: { role: 'user', content: [{ type: 'text', text }], run: true },
-      selected_repository: state.account.default_repository,
+      selected_repository: repository,
       system_message_suffix: buildSystemSuffix(),
     });
     const conversationId = task?.app_conversation_id ?? (await waitForConversation(task?.id));
@@ -674,6 +806,8 @@ async function sendText(text) {
 
 async function runQuickAction(kind) {
   if (!state.conversation?.id || isBusy() || !canUseAccount(state.account, state.ctx?.profile)) return;
+  if (kind === 'main' && !isSuperadmin(state.ctx?.profile)) return;
+  if (kind === 'pr' && state.account?.auto_main) return;
   await sendText(kind === 'pr' ? PR_REQUEST : MAIN_REQUEST);
 }
 
@@ -683,8 +817,8 @@ async function sendPrompt() {
     toast('La cuenta no tiene clave de OpenHands configurada.', { type: 'error' });
     return;
   }
-  if (!state.account?.default_repository) {
-    toast('Falta el repositorio. Pídelo a quien administra la cuenta.', { type: 'error' });
+  if (!state.repo && !state.account?.default_repository) {
+    toast('No hay repositorio disponible. Elige uno en la barra.', { type: 'error' });
     return;
   }
   const text = nodes.prompt.value.trim();
@@ -692,6 +826,15 @@ async function sendPrompt() {
   nodes.prompt.value = '';
   resizePrompt();
 
+  if (
+    state.conversation?.id &&
+    state.repo &&
+    state.conversation.selected_repository &&
+    state.repo !== state.conversation.selected_repository
+  ) {
+    await startNewConversation(text);
+    return;
+  }
   if (state.conversation?.id) {
     await sendText(text);
     return;
@@ -730,7 +873,7 @@ async function syncMirror() {
   if (state.syncing || !canUseAccount(state.account, state.ctx?.profile) || !state.account || !state.conversation?.id) return;
   const accountId = state.account.id;
   const conversation = state.conversation;
-  const repo = state.account.default_repository || conversation.selected_repository || null;
+  const repo = conversation.selected_repository || state.repo || state.account.default_repository || null;
   const synced = state.syncedEvents;
   const events = [...state.events.values()];
   state.syncing = true;
@@ -778,6 +921,8 @@ async function applyAccount(account) {
   state.account = account ?? null;
   state.client = null;
   state.keyReady = false;
+  state.repo = null;
+  state.repoError = '';
   state.conversation = null;
   state.events.clear();
   state.history = [];
@@ -791,6 +936,7 @@ async function applyAccount(account) {
   renderHeader();
   renderHistory();
   renderAccountSelector();
+  renderRepoSelector();
   renderUserChip();
   renderEvents();
   updateComposer();
@@ -807,6 +953,8 @@ async function applyAccount(account) {
       await state.client.usersMe();
       if (epoch !== applyEpoch) return;
       state.keyReady = true;
+      await loadRepositories(epoch);
+      if (epoch !== applyEpoch) return;
       await loadHistory(epoch);
       if (epoch !== applyEpoch) return;
     } catch (error) {
@@ -832,6 +980,22 @@ function bind() {
       else localStorage.removeItem(storageKey('account', state.ctx.profile.id));
     }
     await applyAccount(account);
+  });
+
+  nodes.repoSelect.addEventListener('change', () => {
+    if (!state.account) return;
+    const repo = nodes.repoSelect.value || null;
+    state.repo = repo;
+    if (repo) localStorage.setItem(storageKey('repo', state.account.id), repo);
+    else localStorage.removeItem(storageKey('repo', state.account.id));
+    if (
+      state.conversation?.id &&
+      state.conversation.selected_repository &&
+      repo !== state.conversation.selected_repository
+    ) {
+      toast('Repositorio cambiado. El próximo mensaje abre una conversación nueva.', { type: 'info' });
+    }
+    updateComposer();
   });
 
   nodes.newConversation.addEventListener('click', newConversation);
@@ -872,6 +1036,7 @@ async function boot() {
     }
     state.profiles = await loadProfiles();
     state.accounts = await loadAccounts();
+    state.keyStatus = await loadKeyStatus(state.accounts);
     bind();
     renderUserChip();
     renderAccountSelector();
