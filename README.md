@@ -150,6 +150,14 @@ supabase functions deploy create-user
 supabase secrets set SUPABASE_SERVICE_ROLE_KEY=tu_service_role_key
 ```
 
+`supabase secrets set ...` es un comando de terminal en la raíz del proyecto, **no**
+una línea de `index.ts`. El archivo solo lee el secreto con
+`Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')`; la clave nunca se escribe en el código.
+
+También puedes hacerlo sin CLI: **Supabase Dashboard → Edge Functions → Secrets →
+Add new secret**, nombre `SUPABASE_SERVICE_ROLE_KEY`, valor de **Project Settings →
+API → service_role**. Después vuelve a desplegar la función si el panel lo pide.
+
 - La función verifica la sesión, lee el perfil en `mt_profiles` y solo entonces usa
   la service role para crear el usuario y su perfil.
 - Si no despliegas la función, el formulario de Configuración muestra un aviso y
