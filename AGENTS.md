@@ -115,10 +115,14 @@ Funciones clave:
   Se pegan en Configuración y se envían a `mt_set_secret` (Vault).
 - No mostrar “Vault”, SQL ni nombres internos de secretos en la interfaz. El campo
   se llama **Clave de la cuenta**.
-- La interfaz no muestra marcas ni nombres de productos: nada de OpenHands, GitHub
-  ni Supabase en textos, títulos, etiquetas, mensajes del asistente, errores o
-  enlaces. Los identificadores internos del código y la base sí pueden conservarlos.
-  Usar `cleanBrandText()` para títulos, etiquetas y mensajes del asistente.
+- Los textos fijos de la interfaz no muestran marcas ni nombres de productos: nada
+  de OpenHands, GitHub ni Supabase en títulos, etiquetas, ayudas, errores o enlaces.
+  Los identificadores internos del código y la base sí pueden conservarlos. Usar
+  `cleanBrandText()` para etiquetas, títulos y errores de interfaz.
+- Los mensajes generados por el asistente sí pueden nombrar servicios concretos
+  cuando el cambio lo requiera (por ejemplo, Supabase, Cloudinary o GitHub). El
+  único saneado de esos mensajes es cambiar el nombre de la plataforma del
+  asistente por “el asistente” con `cleanAssistantText()`.
 - El chat no tiene bienvenida, sugerencias, botones rápidos, atajos visibles ni
   avisos de “sin cuenta”, “sin clave”, “sin repositorio” o “abre Configuración”.
   Solo el selector de cuenta/repositorio y el compositor. Si falta algo, se
@@ -142,8 +146,9 @@ Funciones clave:
   hay, traducir el error a un consejo accionable sin marcas (saldo, conexión,
   rama, clave).
 - El sufijo del sistema debe pedir tono natural: decir qué revisará, resumir qué
-  hizo y, si el modo automático está apagado, preguntar si se prepara el PR. No
-  debe mencionar marcas, herramientas ni plataformas.
+  hizo y, si el modo automático está apagado, preguntar si se prepara el PR. Puede
+  nombrar servicios concretos si el cambio los requiere, pero no debe presentarse
+  con el nombre de la plataforma del asistente.
 - Eventos: ordenar por `timestamp`; deduplicar por `id`.
 
 ## Verificación

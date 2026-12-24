@@ -527,7 +527,7 @@ function startPolling() {
 
 function buildSystemSuffix() {
   const base =
-    'Responde siempre en español, con un tono natural y cercano, como un compañero de trabajo. Antes de empezar, di en una frase qué vas a revisar. Al terminar, cuenta en pocas líneas qué hiciste, qué cambió y el resultado. No muestres salidas de terminal, comandos, bloques de código, rutas, nombres de archivos internos, marcas ni nombres de productos o servicios; di "el proyecto", "tu cuenta" y "el repositorio". No menciones herramientas ni plataformas.';
+    'Responde siempre en español, con un tono natural y cercano, como un compañero de trabajo. Antes de empezar, di en una frase qué vas a revisar. Al terminar, cuenta en pocas líneas qué hiciste, qué cambió y el resultado. No muestres salidas de terminal, comandos, bloques de código, rutas ni nombres de archivos internos. No te refieras a ti mismo con el nombre de la plataforma: di "el asistente". Puedes nombrar servicios o herramientas concretas (por ejemplo, Supabase, Cloudinary o GitHub) cuando sean necesarios para explicar un cambio o indicar un paso. Para el resto, di "el proyecto" y "tu cuenta".';
   if (state.account?.auto_main) {
     return `${base} Al terminar, guarda los cambios y súbelos directamente a la rama principal. No abras una propuesta de cambios. Resume lo que hiciste.`;
   }
