@@ -22,8 +22,8 @@ le devuelve datos ajenos.
 - **Cada usuario** ve solo su cuenta y su chat.
 - No hay registro público. Los usuarios se crean desde Configuración o desde
   Supabase Authentication.
-- La interfaz no muestra etiquetas de roles. Los permisos se aplican en la base de
-  datos.
+- Los roles solo se muestran en Configuración y solo para quien administra. Los
+  permisos se aplican en la base de datos.
 
 Cada cuenta de OpenHands tiene su propia conexión de GitHub. El repositorio por
 defecto es opcional: en el chat cada persona puede cambiar entre los repositorios
@@ -42,7 +42,7 @@ Supabase
    ├─ Auth: usuarios
    ├─ Postgres + RLS: mt_profiles, mt_openhands_accounts, mt_conversations, mt_messages
    ├─ Vault: claves de OpenHands cifradas
-   └─ Edge Function opcional: create-user
+   └─ Edge Function opcional: manage-users
 ```
 
 - La clave se pega una vez en Configuración. No se guarda en `localStorage`, no se
@@ -65,11 +65,14 @@ Abre el **SQL Editor** de tu proyecto Supabase y ejecuta, en este orden:
 supabase/migrations/001_menutech_multiuser.sql
 supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
+supabase/migrations/004_menutech_roles_monitor.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
 la función que comprueba si una clave existe en Vault. La 003 impide que un perfil
-de solo lectura use una cuenta aunque quede a su nombre.
+de solo lectura use una cuenta aunque quede a su nombre. La 004 añade el rol
+`monitor` (hoy con los mismos permisos que `dev`) y el estado de conexión de cada
+persona.
 
 ### 2. Crear la primera persona que administra
 
@@ -83,8 +86,13 @@ cuentas de ejemplo.
 ### 3. Crear usuarios
 
 **A. Desde Configuración (recomendado).** Despliega la Edge Function
-`create-user` (ver más abajo). El formulario pide nombre, correo y contraseña
-inicial. El correo se confirma automáticamente.
+`manage-users` (ver más abajo). El formulario pide nombre, correo, contraseña
+inicial y rol. El correo se confirma automáticamente.
+
+Roles disponibles: `dev` (usa el chat con su cuenta), `monitor` (hoy igual que
+`dev`), `admin` (solo lectura del espejo) y `superadmin` (acceso total, no se
+asigna desde la interfaz). En la lista de usuarios, quien administra puede cambiar
+el rol, editar nombre, correo o contraseña, desconectar/reconectar y eliminar.
 
 **B. Desde Supabase.** En **Authentication → Users**, crea las cuentas. Después
 ejecuta `supabase/seed.example.sql` cambiando `ADMIN_EMAIL`, o deja que cada
@@ -142,15 +150,19 @@ cualquier otro repositorio de su GitHub.
 GitHub Pages sirve la carpeta `/docs` de la rama `main`. La URL y la anon key de
 Supabase están en `docs/assets/js/config.js`.
 
-## Edge Function para crear usuarios
+## Edge Function para gestionar usuarios
 
-La creación de usuarios desde el navegador necesita la `service_role`, que **nunca**
-debe llegar al frontend. Por eso va en una Edge Function que primero comprueba que
-quien llama es el administrador.
+La creación y edición de usuarios desde el navegador necesita la `service_role`,
+que **nunca** debe llegar al frontend. Por eso va en una Edge Function que primero
+comprueba que quien llama es el administrador.
 
 ```bash
-supabase functions deploy create-user
+supabase functions deploy manage-users
 ```
+
+`manage-users` crea, edita, elimina y desconecta usuarios. `create-user` se mantiene
+como respaldo: si la función nueva no está desplegada, el frontend crea el usuario
+con `create-user` y aplica el rol justo después.
 
 No agregues `SUPABASE_SERVICE_ROLE_KEY` en **Edge Functions → Secrets**: Supabase
 lo inyecta automáticamente y el panel rechaza los nombres que empiezan por
@@ -163,7 +175,9 @@ service role. La función lo usa como respaldo. En local, ejecuta la función co
 `SUPABASE_SERVICE_ROLE_KEY`.
 
 - La función verifica la sesión, lee el perfil en `mt_profiles` y solo entonces usa
-  la service role para crear el usuario y su perfil.
+  la service role.
+- No deja eliminar ni desconectar a la propia persona ni a otro superadmin. Para
+  eliminar a alguien con cuentas asignadas, primero hay que reasignarlas.
 - Si no despliegas la función, el formulario de Configuración muestra un aviso y
   puedes crear los usuarios en Supabase Authentication.
 - Nunca pongas la service role en `docs/` ni en una variable pública.
@@ -195,8 +209,8 @@ asistente deja los cambios y espera la siguiente instrucción.
   cuenta quede a su nombre.
 - `base_url` está restringido a `https://app.all-hands.dev` para que una clave no
   pueda enviarse a otro servidor.
-- La `anon key` de Supabase es pública; la `service_role` solo vive en la Edge
-  Function.
+- La `anon key` de Supabase es pública; la `service_role` solo vive en las Edge
+  Functions.
 
 ## Estructura
 
@@ -217,7 +231,9 @@ supabase/
   migrations/001_menutech_multiuser.sql
   migrations/002_menutech_account_config.sql
   migrations/003_menutech_admin_readonly.sql
+  migrations/004_menutech_roles_monitor.sql
   functions/create-user/index.ts
+  functions/manage-users/index.ts
   bootstrap.example.sql
   seed.example.sql
   README.md
@@ -256,7 +272,7 @@ Cada llamada se hace desde el navegador con la clave de la cuenta seleccionada:
 - **“Sin repositorio”**: en el chat, elige un repositorio en la barra lateral. Si
   no aparece ninguno, conecta GitHub en esa cuenta de OpenHands.
 - **“La función para crear usuarios no está desplegada”**: despliega
-  `create-user` o crea el usuario en Authentication.
+  `manage-users` o crea el usuario en Authentication.
 - **“OpenHands no pudo completar la tarea”**: revisa el crédito de la cuenta y la
   conexión de GitHub.
 - **“Sesión caducada”**: vuelve a entrar.

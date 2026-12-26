@@ -3,10 +3,15 @@ import {
   OhClient,
   accountLabel,
   cleanBrandText,
+  confirmAction,
   createKeyLoader,
   dbCreateUser,
+  dbDeleteUser,
   dbSetSecret,
+  dbSetUserActive,
   dbUpdateAccount,
+  dbUpdateProfile,
+  dbUpdateUserAccount,
   el,
   escapeHtml,
   friendlyError,
@@ -27,6 +32,7 @@ const nodes = {
   userName: document.getElementById('user-name'),
   userEmail: document.getElementById('user-email'),
   userPassword: document.getElementById('user-password'),
+  userRole: document.getElementById('user-role'),
   userSubmit: document.getElementById('user-submit'),
   userError: document.getElementById('user-error'),
   userList: document.getElementById('user-list'),
@@ -106,6 +112,52 @@ function ownerOptions(account) {
   return options.join('');
 }
 
+const ROLE_LABELS = { superadmin: 'Superadmin', admin: 'Admin', dev: 'Dev', monitor: 'Monitor' };
+
+function roleLabel(role) {
+  return ROLE_LABELS[role] ?? 'Dev';
+}
+
+function roleOptions(current) {
+  const roles = ['dev', 'admin', 'monitor'];
+  if (current === 'superadmin') roles.unshift('superadmin');
+  return roles
+    .map((role) => `<option value="${role}" ${role === current ? 'selected' : ''}>${roleLabel(role)}</option>`)
+    .join('');
+}
+
+function canManageProfile(profile) {
+  return profile.id !== ctx.profile.id && profile.role !== 'superadmin';
+}
+
+function profileName(profile) {
+  return cleanBrandText(profile.display_name || profile.email || 'Usuario');
+}
+
+function userEditor(profile) {
+  const id = escapeHtml(profile.id);
+  const value = (text) => escapeHtml(text ?? '');
+  return `
+    <div class="user-editor hidden" data-editor="${id}">
+      <div class="field">
+        <label>Nombre</label>
+        <input data-edit="name" value="${value(profile.display_name)}" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label>Correo</label>
+        <input data-edit="email" type="email" value="${value(profile.email)}" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label>Nueva contraseña</label>
+        <input data-edit="password" type="password" placeholder="Dejar vacío para no cambiarla" autocomplete="new-password" />
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-sm btn-primary" type="button" data-action="save-edit" data-id="${id}">Guardar</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-action="cancel-edit" data-id="${id}">Cancelar</button>
+      </div>
+    </div>`;
+}
+
 function renderUsers() {
   nodes.userList.innerHTML = '';
   if (!profiles.length) {
@@ -114,20 +166,55 @@ function renderUsers() {
   }
 
   for (const profile of profiles) {
+    const id = escapeHtml(profile.id);
     const isMe = profile.id === ctx.profile.id;
+    const manageable = canManageProfile(profile);
+    const editable = isMe || manageable;
+    const active = profile.is_active !== false;
     const apis = assignedApiNames(profile.id);
-    nodes.userList.append(
-      el(`
-        <div class="user-row">
-          <div class="user-main">
-            <div class="user-name">${escapeHtml(cleanBrandText(profile.display_name || profile.email || 'Usuario'))}${isMe ? ' · Tú' : ''}</div>
-            <div class="user-sub">${escapeHtml(profile.email || '')}</div>
+    const role = profile.role ?? 'dev';
+
+    const row = el(`
+      <div class="user-row" data-user="${id}">
+        <div class="user-main">
+          <div class="user-name">
+            ${escapeHtml(profileName(profile))}${isMe ? ' · Tú' : ''}
+            <span class="pill">${escapeHtml(roleLabel(role))}</span>
+            ${active ? '' : '<span class="pill is-error">Desconectado</span>'}
           </div>
-          <span class="user-api">${apis.length ? `Cuenta: ${escapeHtml(apis.join(', '))}` : 'Sin cuenta'}</span>
+          <div class="user-sub">${escapeHtml(profile.email || '')}</div>
         </div>
-      `),
-    );
+        <span class="user-api">${apis.length ? `Cuenta: ${escapeHtml(apis.join(', '))}` : 'Sin cuenta'}</span>
+        <div class="user-actions">
+          <select data-action="role" data-id="${id}" aria-label="Rol" ${isMe || role === 'superadmin' ? 'disabled' : ''}>
+            ${roleOptions(role)}
+          </select>
+          ${editable ? `<button class="btn btn-sm btn-ghost" type="button" data-action="edit" data-id="${id}">Editar</button>` : ''}
+          ${manageable ? `
+            <button class="btn btn-sm btn-ghost" type="button" data-action="toggle" data-id="${id}">${active ? 'Desconectar' : 'Conectar'}</button>
+            <button class="btn btn-sm btn-danger" type="button" data-action="delete" data-id="${id}">Eliminar</button>
+          ` : ''}
+        </div>
+        ${editable ? userEditor(profile) : ''}
+      </div>
+    `);
+    nodes.userList.append(row);
   }
+}
+
+function findProfile(id) {
+  return profiles.find((profile) => profile.id === id) ?? null;
+}
+
+function editorFor(id) {
+  return [...nodes.userList.querySelectorAll('.user-editor')].find((node) => node.dataset.editor === id) ?? null;
+}
+
+function openEditor(id, open) {
+  const editor = editorFor(id);
+  if (!editor) return;
+  editor.classList.toggle('hidden', !open);
+  if (open) editor.querySelector('[data-edit="name"]')?.focus();
 }
 
 function secretNameOf(account) {
@@ -281,11 +368,13 @@ async function handleCreateUser(event) {
     const fullName = nodes.userName.value.trim();
     const email = nodes.userEmail.value.trim();
     const password = nodes.userPassword.value;
+    const role = nodes.userRole.value || 'dev';
     if (!fullName || !email || password.length < 6) {
       throw new Error('Completa nombre, correo y una contraseña de al menos 6 caracteres.');
     }
-    await dbCreateUser({ email, password, full_name: fullName });
+    await dbCreateUser({ email, password, full_name: fullName, role });
     nodes.userForm.reset();
+    nodes.userRole.value = 'dev';
     toast('Usuario creado.', { type: 'success' });
     await refresh();
   } catch (error) {
@@ -294,6 +383,130 @@ async function handleCreateUser(event) {
     nodes.userSubmit.disabled = false;
     nodes.userSubmit.textContent = 'Crear usuario';
   }
+}
+
+async function handleRoleChange(event) {
+  const select = event.target.closest('select[data-action="role"]');
+  if (!select || select.disabled) return;
+  const profile = findProfile(select.dataset.id);
+  if (!profile) return;
+  const role = select.value;
+  if (role === profile.role) return;
+  if (role === 'admin' && assignedApiNames(profile.id).length) {
+    const ok = confirmAction('Un admin no puede usar cuentas. La persona perderá el acceso al chat de sus cuentas. ¿Continuar?');
+    if (!ok) {
+      select.value = profile.role;
+      return;
+    }
+  }
+  select.disabled = true;
+  try {
+    await dbUpdateProfile(profile.id, { role });
+    toast('Rol actualizado.', { type: 'success' });
+    await refresh();
+  } catch (error) {
+    select.disabled = false;
+    select.value = profile.role;
+    toast(friendlyError(error, 'No se pudo cambiar el rol.'), { type: 'error' });
+  }
+}
+
+async function saveUserEdits(profile, button) {
+  const editor = editorFor(profile.id);
+  if (!editor) return;
+  const name = editor.querySelector('[data-edit="name"]').value.trim();
+  const email = editor.querySelector('[data-edit="email"]').value.trim();
+  const password = editor.querySelector('[data-edit="password"]').value;
+
+  if (!name) {
+    toast('Escribe el nombre.', { type: 'error' });
+    return;
+  }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    toast('El correo no es válido.', { type: 'error' });
+    return;
+  }
+  if (password && password.length < 6) {
+    toast('La contraseña debe tener al menos 6 caracteres.', { type: 'error' });
+    return;
+  }
+
+  const changes = {};
+  if (name !== (profile.display_name ?? '')) changes.full_name = name;
+  if (email !== (profile.email ?? '')) changes.email = email;
+  if (password) changes.password = password;
+  if (!Object.keys(changes).length) {
+    openEditor(profile.id, false);
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = 'Guardando…';
+  try {
+    await dbUpdateUserAccount(profile.id, changes);
+    openEditor(profile.id, false);
+    toast('Usuario actualizado.', { type: 'success' });
+    await refresh();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = 'Guardar';
+    toast(friendlyError(error, 'No se pudo actualizar el usuario.'), { type: 'error' });
+  }
+}
+
+async function handleUserAction(event) {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const profile = findProfile(button.dataset.id);
+  if (!profile) return;
+  const action = button.dataset.action;
+
+  if (action === 'edit') {
+    openEditor(profile.id, true);
+    return;
+  }
+  if (action === 'cancel-edit') {
+    openEditor(profile.id, false);
+    return;
+  }
+  if (action === 'save-edit') {
+    await saveUserEdits(profile, button);
+    return;
+  }
+
+  if (action === 'toggle') {
+    const active = profile.is_active === false;
+    if (!active && !confirmAction(`¿Desconectar a ${profileName(profile)}? No podrá entrar hasta que lo conectes de nuevo.`)) {
+      return;
+    }
+    button.disabled = true;
+    try {
+      await dbSetUserActive(profile.id, active);
+      toast(active ? 'Usuario conectado.' : 'Usuario desconectado.', { type: 'success' });
+      await refresh();
+    } catch (error) {
+      button.disabled = false;
+      toast(friendlyError(error, 'No se pudo cambiar la conexión.'), { type: 'error' });
+    }
+    return;
+  }
+
+  if (action === 'delete') {
+    if (!confirmAction(`¿Eliminar a ${profileName(profile)}? Esta acción no se puede deshacer.`)) return;
+    button.disabled = true;
+    try {
+      await dbDeleteUser(profile.id);
+      toast('Usuario eliminado.', { type: 'success' });
+      await refresh();
+    } catch (error) {
+      button.disabled = false;
+      toast(friendlyError(error, 'No se pudo eliminar el usuario.'), { type: 'error' });
+    }
+  }
+}
+
+function handleUserChange(event) {
+  if (event.target.closest('select[data-action="role"]')) handleRoleChange(event);
 }
 
 async function saveAccountKey(account, input, button) {
@@ -472,6 +685,8 @@ function handleKeyEnter(event) {
 
 function bind() {
   nodes.userForm.addEventListener('submit', handleCreateUser);
+  nodes.userList.addEventListener('click', handleUserAction);
+  nodes.userList.addEventListener('change', handleUserChange);
   nodes.accountList.addEventListener('click', handleAccountAction);
   nodes.accountList.addEventListener('change', handleAccountChange);
   nodes.accountList.addEventListener('keydown', handleKeyEnter);
