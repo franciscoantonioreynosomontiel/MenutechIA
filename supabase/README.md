@@ -25,10 +25,13 @@ En **SQL Editor**, pega y ejecuta en este orden:
 supabase/migrations/001_menutech_multiuser.sql
 supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
+supabase/migrations/004_menutech_roles_monitor.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
-un perfil de solo lectura use una cuenta aunque quede a su nombre.
+un perfil de solo lectura use una cuenta aunque quede a su nombre. La cuarta añade
+el rol `monitor` (hoy con los mismos permisos que `dev`) y el estado de conexión
+de cada perfil.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.
@@ -44,18 +47,37 @@ está en `.gitignore` y no se sube al repositorio.
 
 ## 3. Crear usuarios
 
-**A. Desde la app.** Despliega la Edge Function `create-user`:
+**A. Desde la app.** Despliega la Edge Function `manage-users`:
 
 ```bash
-supabase functions deploy create-user
+supabase functions deploy manage-users
 ```
+
+`manage-users` crea, edita, elimina y desconecta usuarios. `create-user` se
+mantiene como respaldo para proyectos que aún no tengan la función nueva
+desplegada; en ese caso el rol se aplica justo después de crear el perfil.
 
 No crees `SUPABASE_SERVICE_ROLE_KEY` en **Edge Functions → Secrets**: es un nombre
 reservado y Supabase lo inyecta solo. Si tu proyecto no lo inyecta, crea
 `MENUTECH_SERVICE_ROLE_KEY`; la función lo usa como respaldo.
 
 Después entra en **Configuración → Usuarios** y crea cada usuario con nombre,
-correo y contraseña inicial. La función confirma el correo y crea el perfil.
+correo, contraseña inicial y rol. La función confirma el correo y crea el perfil.
+
+Roles disponibles:
+
+- `dev`: usa el chat con la cuenta que tenga asignada.
+- `monitor`: por ahora se comporta igual que `dev`; queda como base para permisos
+  de supervisión más finos.
+- `admin`: solo lectura. Ve el espejo de las cuentas de `dev` y `monitor`, pero no
+  puede usar cuentas ni obtener claves.
+- `superadmin`: acceso total y único perfil que entra en Configuración. No se
+  asigna desde la interfaz.
+
+En la lista de usuarios, el superadmin puede cambiar el rol, editar nombre, correo
+o contraseña, desconectar/reconectar y eliminar. No se puede eliminar ni
+desconectar a sí mismo ni a otra persona con acceso total, y un usuario con
+cuentas asignadas debe reasignarlas antes de eliminarse.
 
 **B. Desde Supabase.** En **Authentication → Users**, crea los usuarios. Después
 ejecuta `seed.example.sql` cambiando `ADMIN_EMAIL`, o deja que cada persona entre
@@ -122,8 +144,8 @@ select public.mt_account_key('ID_DE_UNA_CUENTA');
 - `mt_account_has_key` solo devuelve un booleano; nunca la clave.
 - `base_url` solo acepta `https://app.all-hands.dev` (o con barra final). Si algún
   día usas otro servidor, cambia la restricción `mt_openhands_accounts_base_url_check`.
-- La `service_role` solo se usa dentro de la Edge Function `create-user`;
-  nunca en el frontend.
+- La `service_role` solo se usa dentro de las Edge Functions `manage-users` y
+  `create-user`; nunca en el frontend.
 - No renombres ni borres las tablas `mt_*` con datos en producción sin hacer copia.
 
 ## Añadir o quitar cuentas

@@ -42,7 +42,7 @@
           </div>
         </div>
 
-        <form id="user-form" class="form-grid form-grid-3">
+        <form id="user-form" class="form-grid">
           <div class="field">
             <label for="user-name">Nombre</label>
             <input id="user-name" placeholder="Nombre" autocomplete="off" required />
@@ -54,6 +54,14 @@
           <div class="field">
             <label for="user-password">Contraseña inicial</label>
             <input id="user-password" type="password" minlength="6" placeholder="Mínimo 6 caracteres" autocomplete="new-password" required />
+          </div>
+          <div class="field">
+            <label for="user-role">Rol</label>
+            <select id="user-role">
+              <option value="dev">Dev</option>
+              <option value="admin">Admin</option>
+              <option value="monitor">Monitor</option>
+            </select>
           </div>
           <div class="form-actions">
             <button class="btn btn-primary" id="user-submit" type="submit">Crear usuario</button>

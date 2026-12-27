@@ -1,6 +1,6 @@
-import { el, escapeHtml, relativeTime, statusLabel, toast } from './util.js';
+import { confirmAction, el, escapeHtml, relativeTime, statusLabel, toast } from './util.js';
 
-export { el, escapeHtml, relativeTime, statusLabel, toast };
+export { confirmAction, el, escapeHtml, relativeTime, statusLabel, toast };
 
 export const CONFIG = window.MENUTECH_CONFIG ?? {};
 export const DEFAULT_OH_BASE = CONFIG.openhandsUrl || 'https://app.all-hands.dev';
@@ -54,6 +54,10 @@ export function isAdmin(profile) {
   return roleOf(profile) === 'admin';
 }
 
+export function isActive(profile) {
+  return profile?.is_active !== false;
+}
+
 export function canUseAccount(account, profile) {
   if (!account || !profile) return false;
   return isSuperadmin(profile) || account.owner_id === profile.id;
@@ -105,7 +109,13 @@ export function friendlyError(error, fallback = 'Ocurrió un error.') {
     return 'Tu sesión caducó. Vuelve a entrar.';
   }
   if (/failed to send a request to the edge function|edge function/i.test(message)) {
-    return 'La creación de usuarios no está disponible en este momento.';
+    return 'La gestión de usuarios no está disponible en este momento.';
+  }
+  if (/desconectad/i.test(message)) {
+    return 'Tu cuenta está desconectada. Habla con quien administra.';
+  }
+  if (/reasigna sus cuentas/i.test(message)) {
+    return 'Reasigna sus cuentas antes de eliminar este usuario.';
   }
   if (/already registered|user already exists|duplicate key/i.test(message)) {
     return 'Ese usuario o identificador ya existe.';
@@ -241,8 +251,9 @@ export async function getSession() {
 }
 
 export async function ensureProfile(user) {
+  const columns = 'id,email,display_name,role,is_active,created_at';
   const { data, error } = await AUTH.from('mt_profiles')
-    .select('id,email,display_name,role,created_at')
+    .select(columns)
     .eq('id', user.id)
     .maybeSingle();
   if (error) throw error;
@@ -256,7 +267,7 @@ export async function ensureProfile(user) {
   };
   const { data: created, error: insertError } = await AUTH.from('mt_profiles')
     .insert(payload)
-    .select('id,email,display_name,role,created_at')
+    .select(columns)
     .single();
   if (insertError) throw insertError;
   return created;
@@ -266,6 +277,10 @@ export async function getAuthContext() {
   const session = await getSession();
   if (!session) return null;
   const profile = await ensureProfile(session.user);
+  if (profile.is_active === false) {
+    await signOut();
+    throw new Error('Tu cuenta está desconectada. Habla con quien administra.');
+  }
   return { session, user: session.user, profile };
 }
 
@@ -283,7 +298,7 @@ export async function signOut() {
 
 export async function loadProfiles() {
   const { data, error } = await AUTH.from('mt_profiles')
-    .select('id,email,display_name,role,created_at')
+    .select('id,email,display_name,role,is_active,created_at')
     .order('created_at', { ascending: true });
   if (error) throw error;
   return data ?? [];
@@ -330,16 +345,14 @@ export async function dbSetSecret(name, secret) {
   if (error) throw error;
 }
 
-export async function dbCreateUser({ email, password, full_name }) {
-  const { data, error } = await AUTH.functions.invoke('create-user', {
-    body: { email, password, full_name },
-  });
+async function invokeFunction(name, body) {
+  const { data, error } = await AUTH.functions.invoke(name, { body });
   if (error) {
     let message = error.message;
     const status = error.context?.status;
     try {
-      const body = await error.context?.json?.();
-      if (body?.error) message = body.error;
+      const payload = await error.context?.json?.();
+      if (payload?.error) message = payload.error;
     } catch {
       // La respuesta no era JSON.
     }
@@ -348,7 +361,69 @@ export async function dbCreateUser({ email, password, full_name }) {
     throw wrapped;
   }
   if (data?.error) throw new Error(data.error);
-  return data?.user ?? null;
+  return data;
+}
+
+function isMissingFunction(error) {
+  const message = String(error?.message ?? '').toLowerCase();
+  return /failed to send a request to the edge function|function .*not found|no such function|could not find the function/.test(
+    message,
+  );
+}
+
+export async function dbCreateUser({ email, password, full_name, role = 'dev' }) {
+  try {
+    const data = await invokeFunction('manage-users', {
+      action: 'create',
+      email,
+      password,
+      full_name,
+      role,
+    });
+    return data?.user ?? null;
+  } catch (error) {
+    if (!isMissingFunction(error)) throw error;
+    const data = await invokeFunction('create-user', { email, password, full_name });
+    const user = data?.user ?? null;
+    if (user?.id && role !== 'dev') await dbUpdateProfile(user.id, { role });
+    return user;
+  }
+}
+
+export async function dbManageUser(action, payload) {
+  return invokeFunction('manage-users', { action, ...payload });
+}
+
+export async function dbUpdateUserAccount(userId, { full_name, email, password }) {
+  try {
+    return await dbManageUser('update', { user_id: userId, full_name, email, password });
+  } catch (error) {
+    if (!isMissingFunction(error) || email || password) throw error;
+    return dbUpdateProfile(userId, { display_name: full_name });
+  }
+}
+
+export async function dbSetUserActive(userId, active) {
+  try {
+    await dbManageUser(active ? 'reconnect' : 'disconnect', { user_id: userId });
+  } catch (error) {
+    if (!isMissingFunction(error)) throw error;
+    await dbUpdateProfile(userId, { is_active: active });
+  }
+}
+
+export async function dbDeleteUser(userId) {
+  await dbManageUser('delete', { user_id: userId });
+}
+
+export async function dbUpdateProfile(id, payload) {
+  const { data, error } = await AUTH.from('mt_profiles')
+    .update(payload)
+    .eq('id', id)
+    .select('id,email,display_name,role,is_active,created_at')
+    .single();
+  if (error) throw error;
+  return data;
 }
 
 export async function dbLoadMirrorHistory(accountId) {

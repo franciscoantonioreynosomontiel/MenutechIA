@@ -9,19 +9,22 @@ Supabase aporta Auth, Postgres con RLS y Vault para las claves. Se publica con
 GitHub Pages desde `/docs`.
 
 Decisión actual: multiusuario con Supabase y páginas separadas. No hay servidor
-propio; la única pieza server-side es la Edge Function opcional `create-user`, que
-usa la service role para crear usuarios sin exponerla.
+propio; la única pieza server-side es la Edge Function opcional `manage-users`, que
+usa la service role para crear, editar y eliminar usuarios sin exponerla.
+`create-user` se conserva como respaldo.
 
 ## Permisos
 
-La base conserva perfiles internos para RLS, pero **la interfaz no muestra
-etiquetas de rol, slugs ni identificadores**. Reglas visibles:
+La base conserva perfiles internos para RLS, pero **la interfaz solo muestra el
+rol en Configuración y solo para el superadmin**. Reglas visibles:
 
 - Quien administra ve todas las cuentas y entra en Configuración.
 - Cada usuario ve solo su cuenta y su chat; puede cambiar de repositorio entre los
   de su cuenta de repositorios.
-- Un perfil de solo lectura ve el espejo de conversaciones, sin poder usar cuentas
-  ni obtener claves.
+- Un perfil `admin` ve el espejo de conversaciones de `dev` y `monitor`, sin poder
+  usar cuentas ni obtener claves.
+- `monitor` hoy tiene los mismos permisos que `dev`; queda como base para permisos
+  de supervisión más finos.
 
 ## Estructura
 
@@ -40,7 +43,9 @@ docs/assets/js/vendor/supabase.js
 supabase/migrations/001_menutech_multiuser.sql
 supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
+supabase/migrations/004_menutech_roles_monitor.sql
 supabase/functions/create-user/index.ts
+supabase/functions/manage-users/index.ts
 supabase/seed.example.sql
 supabase/bootstrap.example.sql    plantilla visible (sin correo real)
 supabase/bootstrap.local.sql      local, gitignored (correo real)
@@ -51,8 +56,8 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
 
 ## Modelo de datos
 
-- `mt_profiles(id, email, display_name, role)`; `id` referencia `auth.users`.
-  `role` es interno (`superadmin`, `admin`, `dev`).
+- `mt_profiles(id, email, display_name, role, is_active)`; `id` referencia
+  `auth.users`. `role` es interno (`superadmin`, `admin`, `dev`, `monitor`).
 - `mt_openhands_accounts(id, label, slug, owner_id, base_url, vault_secret_name,
   github_login, default_repository, auto_main, is_active)`.
   `base_url` restringido a `https://app.all-hands.dev`.
@@ -62,13 +67,13 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
 
 Funciones clave:
 
-- `mt_current_role()`, `mt_is_superadmin()`, `mt_is_admin()`.
-- `mt_can_view_account(account_id)`: dueño, superadmin o admin si el dueño es dev.
-- `mt_can_use_account(account_id)`: superadmin, o dueño con rol distinto de
-  `admin`; **admin nunca**.
-- `mt_account_key(account_id)`: lee la clave de Vault solo si `mt_can_use_account`.
-- `mt_set_secret(nombre, clave)`: solo superadmin.
-- `mt_account_has_key(account_id)`: booleano, sin devolver la clave.
+- `mt_current_role()`, `mt_is_superadmin()`, `mt_is_admin()`, `mt_is_active()`.
+- `mt_can_view_account(account_id)`: dueño activo, superadmin o admin si el dueño
+  es `dev` o `monitor`.
+- `mt_can_use_account(account_id)`: superadmin, o dueño activo con rol distinto de
+  `admin`; **admin nunca**. `monitor` se comporta como `dev`.
+- `mt_account_has_key(account_id)`: booleano, sin devolver la clave; solo si
+  `mt_can_use_account`.
 
 ## Flujo
 
@@ -85,12 +90,14 @@ Funciones clave:
 5. El perfil de solo lectura no pide clave; lee `mt_conversations`/`mt_messages`.
 6. El navegador del usuario sincroniza un espejo limpio de mensajes para que el
    perfil de solo lectura vea la actividad sin recibir la clave.
-7. Configuración tiene dos secciones: **Usuarios** (nombre, correo, contraseña) y
-   **Cuentas** (3 tarjetas; sin formulario de alta). Cada tarjeta tiene usuario
-   asignado, cuenta de repositorios, clave, repositorio por defecto y modo
-   automático. La principal se marca con una etiqueta y no se puede desasignar. Las
-   secundarias sin dueño muestran **Sin asignar** en lugar del nombre del superadmin.
-   La clave se pega en la tarjeta y se guarda con `mt_set_secret`; no hay SQL visible.
+7. Configuración tiene dos secciones: **Usuarios** (alta con rol; editar nombre,
+   correo o contraseña; cambiar rol; desconectar/reconectar; eliminar) y **Cuentas**
+   (3 tarjetas; sin formulario de alta). La lista de usuarios y sus acciones solo
+   existen para el superadmin. Cada tarjeta tiene usuario asignado, cuenta de
+   repositorios, clave, repositorio por defecto y modo automático. La principal se
+   marca con una etiqueta y no se puede desasignar. Las secundarias sin dueño
+   muestran **Sin asignar** en lugar del nombre del superadmin. La clave se pega en
+   la tarjeta y se guarda con `mt_set_secret`; no hay SQL visible.
 8. El chat no tiene botones de PR ni de main. El asistente trabaja, resume y
    pregunta en la conversación si se quiere preparar la propuesta de cambios. El
    modo automático añade `system_message_suffix` para push directo a la rama
@@ -128,17 +135,21 @@ Funciones clave:
   Solo el selector de cuenta/repositorio y el compositor. Si falta algo, se
   deshabilita el envío sin mostrar un aviso.
 - No mostrar roles, slugs, IDs internos, rutas absolutas ni terminal en la
-  interfaz. La cuenta se muestra por `label`; el nombre del repositorio sí aparece
-  en el selector del chat.
+  interfaz. La única excepción es el selector de rol de Configuración, visible solo
+  para el superadmin. La cuenta se muestra por `label`; el nombre del repositorio
+  sí aparece en el selector del chat.
 - El chat muestra todos los repositorios de la cuenta y recuerda el último por
   cuenta. `default_repository` es solo el valor inicial opcional.
 - No usar `user_metadata` para autorizar; el rol vive en `mt_profiles`.
 - No dar a los perfiles de solo lectura acceso a `mt_account_key`.
 - No tocar tablas existentes del proyecto Supabase. Todo lo nuevo usa `mt_`.
 - No cambiar `base_url` a un dominio arbitrario sin actualizar la restricción.
-- La service role solo vive en la Edge Function; nunca en `docs/`.
+- La service role solo vive en las Edge Functions; nunca en `docs/`.
 - No crear usuarios desde el navegador con la anon key: no es posible de forma
-  segura. Usa `create-user` o Authentication.
+  segura. Usa `manage-users` o Authentication. `create-user` queda como respaldo.
+- No permitir que el superadmin se elimine, se desconecte o se quite el acceso a sí
+  mismo; la migración 004 además impide dejar el sistema sin un superadmin activo.
+- Un usuario con cuentas asignadas no se elimina hasta reasignarlas.
 - Interfaz y textos en español, tema claro con naranja.
 - El chat solo pinta `MessageEvent` de usuario/asistente. Ocultar `ActionEvent`,
   `ObservationEvent`, terminal, bloques de código, rutas absolutas y errores crudos.
@@ -158,18 +169,20 @@ servidor local que simula Supabase y OpenHands:
 
 - `config.js` se intercepta para apuntar a `http://127.0.0.1:12001`.
 - Supabase falso: auth, `mt_profiles`, `mt_openhands_accounts`, espejo, RPC de
-  Vault y Edge Function `create-user`.
+  Vault y Edge Function `manage-users` (con respaldo `create-user`).
 - OpenHands falso: `users/me`, repositorios, conversaciones, start-tasks, eventos y
   send-message.
 - Escenarios: superadmin (3 tarjetas sin alta, principal, asignar usuario/cuenta
-  de repositorios, clave, switch auto, chat con repositorio), usuario normal (solo
-  su cuenta, selector de repositorio, sin Configuración), solo lectura (espejo, sin
+  de repositorios, clave, switch auto, chat con repositorio, alta con rol, cambio
+  de rol, editar, desconectar/reconectar y eliminar), usuario normal (solo su
+  cuenta, selector de repositorio, sin Configuración), solo lectura (espejo, sin
   composer), login, móvil.
 - Comprobar que el HTML visible no contiene `OpenHands`, `GitHub` ni `Supabase`; que
   no hay bienvenida, sugerencias, atajo de teclado, `#quick-actions`, `#action-pr`
   ni `#action-main`; que no aparecen avisos de cuenta/clave/repositorio; que no
-  existen `#account-key`, `#account-slug`, `#account-repo` ni `#user-role`; que sí
-  existe `#repo-select` en el chat; y que no hay desbordamiento horizontal en móvil.
+  existen `#account-key`, `#account-slug` ni `#account-repo`; que sí existen
+  `#user-role`, el selector de rol en cada fila de usuario y `#repo-select` en el
+  chat; y que no hay desbordamiento horizontal en móvil.
 
 El arnés vive en `/tmp/menutech-test` (no se versiona). Comando:
 
@@ -181,12 +194,12 @@ node test.mjs
 
 ## Puesta en marcha
 
-1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql` y
-   `003_menutech_admin_readonly.sql`.
+1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql`,
+   `003_menutech_admin_readonly.sql` y `004_menutech_roles_monitor.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
-3. Crear usuarios desde Configuración con `create-user` desplegada, o desde
-   Authentication.
+3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol, o
+   crearlos desde Authentication.
 4. En Configuración, asignar usuario y cuenta de repositorios en cada cuenta,
    pegar la clave y pulsar **Guardar clave**. No hay botón de alta: las cuentas ya
    deben existir.
