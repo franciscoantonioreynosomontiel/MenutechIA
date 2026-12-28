@@ -3,6 +3,7 @@ import {
   friendlyError,
   getAuthContext,
   getSession,
+  isMonitor,
   isSuperadmin,
   loadAccounts,
   signIn,
@@ -39,6 +40,7 @@ function setBusy(busy) {
 }
 
 async function destinationFor(ctx) {
+  if (isMonitor(ctx.profile)) return 'objetivos.html';
   if (!isSuperadmin(ctx.profile)) return nextPage;
   try {
     const accounts = await loadAccounts();

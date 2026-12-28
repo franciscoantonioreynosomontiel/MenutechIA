@@ -1,8 +1,9 @@
 # MenutechIA
 
 Chat propio para usar **OpenHands Cloud** sobre los repositorios de GitHub de cada
-persona del equipo. El frontend es HTML, CSS y JavaScript; Supabase aporta login,
-aislamiento de datos y almacenamiento cifrado de las claves.
+persona del equipo, con un tablero visual de objetivos e ideas. El frontend es
+HTML, CSS y JavaScript; Supabase aporta login, aislamiento de datos y
+almacenamiento cifrado de las claves.
 
 ## Páginas
 
@@ -10,6 +11,7 @@ aislamiento de datos y almacenamiento cifrado de las claves.
 |---|---|
 | `docs/login.html` | Entrar con correo y contraseña. |
 | `docs/index.html` | Chat. Cada usuario ve su cuenta y elige el repositorio de su GitHub. |
+| `docs/objetivos.html` | Objetivos, ideas y reporte. Cambia según el rol. |
 | `docs/configuracion.html` | Solo para quien administra: usuarios, cuentas, claves y repositorio por defecto. |
 
 Las páginas comparten módulos en `docs/assets/js/`. La separación real la hace
@@ -18,8 +20,14 @@ le devuelve datos ajenos.
 
 ## Acceso
 
-- **Quien administra** ve todas las cuentas y entra en Configuración.
-- **Cada usuario** ve solo su cuenta y su chat.
+- **Quien administra (superadmin)** ve todas las cuentas, todos los perfiles, los
+  objetivos y entra en Configuración.
+- **Un dev** ve solo su cuenta, su chat y los objetivos que tenga asignados. Puede
+  enviar su trabajo a revisión y proponer ideas.
+- **Un admin** ve las cuentas de los devs, su espejo y todos los objetivos, pero no
+  puede usar cuentas, obtener claves ni cambiar objetivos.
+- **Un monitor** solo ve el reporte de objetivos: fechas, persona, estado, tiempo y
+  actividad. No entra al chat ni ve ideas.
 - No hay registro público. Los usuarios se crean desde Configuración o desde
   Supabase Authentication.
 - Los roles solo se muestran en Configuración y solo para quien administra. Los
@@ -41,6 +49,7 @@ Navegador (HTML/CSS/JS)
 Supabase
    ├─ Auth: usuarios
    ├─ Postgres + RLS: mt_profiles, mt_openhands_accounts, mt_conversations, mt_messages
+   ├─ Postgres + RLS: mt_objectives, mt_objective_assignees, mt_objective_events, mt_ideas
    ├─ Vault: claves de OpenHands cifradas
    └─ Edge Function opcional: manage-users
 ```
@@ -66,13 +75,15 @@ supabase/migrations/001_menutech_multiuser.sql
 supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
 supabase/migrations/004_menutech_roles_monitor.sql
+supabase/migrations/005_menutech_objectives.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
-la función que comprueba si una clave existe en Vault. La 003 impide que un perfil
-de solo lectura use una cuenta aunque quede a su nombre. La 004 añade el rol
-`monitor` (hoy con los mismos permisos que `dev`) y el estado de conexión de cada
-persona.
+la función que comprueba si una clave existe en Vault. La 003 impide que un admin o
+monitor use una cuenta aunque quede a su nombre. La 004 añade el rol
+`monitor` y el estado de conexión de cada persona. La 005 añade objetivos,
+asignaciones, actividad e ideas, y deja al `monitor` solo con el reporte de
+objetivos.
 
 ### 2. Crear la primera persona que administra
 
@@ -89,10 +100,11 @@ cuentas de ejemplo.
 `manage-users` (ver más abajo). El formulario pide nombre, correo, contraseña
 inicial y rol. El correo se confirma automáticamente.
 
-Roles disponibles: `dev` (usa el chat con su cuenta), `monitor` (hoy igual que
-`dev`), `admin` (solo lectura del espejo) y `superadmin` (acceso total, no se
-asigna desde la interfaz). En la lista de usuarios, quien administra puede cambiar
-el rol, editar nombre, correo o contraseña, desconectar/reconectar y eliminar.
+Roles disponibles: `dev` (usa el chat con su cuenta y ve sus objetivos), `monitor`
+(solo reporte de objetivos), `admin` (solo lectura de cuentas de devs/monitores y
+objetivos) y `superadmin` (acceso total, no se asigna desde la interfaz). En la
+lista de usuarios, quien administra puede cambiar el rol, editar nombre, correo o
+contraseña, desconectar/reconectar y eliminar.
 
 **B. Desde Supabase.** En **Authentication → Users**, crea las cuentas. Después
 ejecuta `supabase/seed.example.sql` cambiando `ADMIN_EMAIL`, o deja que cada
@@ -191,22 +203,48 @@ service role. La función lo usa como respaldo. En local, ejecuta la función co
    GitHub y el chat recuerda el último que usaste.
 4. Escribe el problema o la mejora. El agente trabaja y responde con un resumen
    limpio, sin terminal ni rutas.
-5. Al terminar, pide **Crear Pull Request**. Quien administra puede usar
-   **Publicar en main**; es la única persona que puede activar el modo automático.
+5. Al terminar, el asistente pregunta si quieres preparar la propuesta de cambios.
+   Quien administra puede activar el modo automático para publicar directo en la
+   rama principal; es la única persona que puede hacerlo.
 6. El modo automático se cambia por cuenta en **Configuración** y empieza apagado.
 
 Si el modo automático está activo, la conversación nueva pide a OpenHands hacer
 commit y `git push` a `main`/`master` sin Pull Request. Si está apagado, el
 asistente deja los cambios y espera la siguiente instrucción.
 
+## Objetivos e ideas
+
+`objetivos.html` es un tablero visual con tres columnas: **Pendiente**, **En
+revisión** y **Completado**.
+
+- El superadmin escribe el objetivo y elige uno o varios devs con chips de avatar.
+- Cada dev ve solo sus objetivos y los de sus compañeros de asignación. Al
+  terminar, pulsa **Enviar a revisión**.
+- El superadmin **Aprueba** o **Devuelve** cada asignación. Cuando todas las
+  personas están completas, la tarjeta se mueve a **Completado** y el título se
+  tacha con animación.
+- Admin y monitor solo observan. El monitor además tiene un reporte con fecha,
+  objetivo, persona, estado, tiempo, avance por persona y actividad.
+- Cualquier perfil activo excepto `monitor` puede escribir ideas. El superadmin
+  puede convertir una idea en objetivo, descartarla o eliminarla. El autor puede
+  borrar su propia idea mientras siga nueva.
+- Un `monitor` que abra el chat es redirigido al reporte; la base tampoco le
+  devuelve cuentas ni conversaciones.
+
 ## Permisos y seguridad
 
 - La seguridad real está en **RLS** y en las funciones `security definer`, no en
   ocultar botones.
-- Cada usuario solo puede leer su perfil, su cuenta, sus conversaciones y su clave.
-- Quien administra puede leer y usar todas las cuentas.
-- Un perfil de solo lectura no puede usar una cuenta ni obtener su clave, aunque la
-  cuenta quede a su nombre.
+- Cada dev solo puede leer su perfil, su cuenta, sus conversaciones, su clave y los
+  objetivos que tenga asignados.
+- El superadmin puede leer y usar todas las cuentas.
+- Un admin ve las cuentas de los devs y su espejo, pero no puede usar una cuenta ni
+  obtener su clave.
+- Un monitor no ve cuentas, conversaciones, claves ni ideas; solo objetivos y su
+  reporte.
+- Un dev solo puede cambiar su propia asignación entre `pendiente` y `en_revision`.
+  La base rechaza cualquier intento de aprobarse o de tocar la fila de otra persona.
+- Solo el superadmin crea objetivos, los asigna, aprueba, devuelve y borra.
 - `base_url` está restringido a `https://app.all-hands.dev` para que una clave no
   pueda enviarse a otro servidor.
 - La `anon key` de Supabase es pública; la `service_role` solo vive en las Edge
@@ -218,11 +256,13 @@ asistente deja los cambios y espera la siguiente instrucción.
 docs/
   index.html                    chat
   login.html                    acceso
+  objetivos.html                objetivos, ideas y reporte
   configuracion.html            administración
   assets/styles.css             tema claro con naranja
   assets/js/core.js             Supabase, auth, RLS, Vault, cliente OpenHands, formato
   assets/js/login.js            página de acceso
   assets/js/chat.js             chat limpio y espejo
+  assets/js/objetivos.js        tablero, ideas y reporte
   assets/js/configuracion.js    usuarios y cuentas
   assets/js/util.js             escapeHtml, el, toast, relativeTime
   assets/js/config.js           URL y anon key de Supabase
@@ -232,6 +272,7 @@ supabase/
   migrations/002_menutech_account_config.sql
   migrations/003_menutech_admin_readonly.sql
   migrations/004_menutech_roles_monitor.sql
+  migrations/005_menutech_objectives.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql

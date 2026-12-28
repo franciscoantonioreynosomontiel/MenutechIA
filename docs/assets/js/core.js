@@ -54,13 +54,20 @@ export function isAdmin(profile) {
   return roleOf(profile) === 'admin';
 }
 
+export function isMonitor(profile) {
+  return roleOf(profile) === 'monitor';
+}
+
 export function isActive(profile) {
   return profile?.is_active !== false;
 }
 
+// Igual que mt_can_use_account: el superadmin puede usar todas; un dev solo la
+// suya. Admin y monitor nunca usan cuentas.
 export function canUseAccount(account, profile) {
   if (!account || !profile) return false;
-  return isSuperadmin(profile) || account.owner_id === profile.id;
+  if (isSuperadmin(profile)) return true;
+  return isActive(profile) && roleOf(profile) === 'dev' && account.owner_id === profile.id;
 }
 
 export function ownerOf(account, profiles) {
@@ -473,6 +480,83 @@ export async function dbUpsertMessages(rows) {
   if (!rows.length) return;
   const { error } = await AUTH.from('mt_messages')
     .upsert(rows, { onConflict: 'conversation_id,oh_event_id' });
+  if (error) throw error;
+}
+
+export async function loadObjectives() {
+  const { data, error } = await AUTH.from('mt_objectives')
+    .select('id,title,status,created_by,source_idea_id,created_at,updated_at,completed_at')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function loadObjectiveAssignees() {
+  const { data, error } = await AUTH.from('mt_objective_assignees')
+    .select('objective_id,profile_id,status,submitted_at,reviewed_at,reviewed_by,updated_at');
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function loadObjectiveEvents(limit = 300) {
+  const { data, error } = await AUTH.from('mt_objective_events')
+    .select('id,objective_id,profile_id,assignee_id,kind,created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function loadIdeas() {
+  const { data, error } = await AUTH.from('mt_ideas')
+    .select('id,author_id,body,status,objective_id,created_at,updated_at')
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function dbCreateObjective({ title, assignees, ideaId = null }) {
+  const { data, error } = await AUTH.rpc('mt_create_objective', {
+    p_title: title,
+    p_assignees: assignees,
+    p_idea_id: ideaId,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function dbSetAssigneeStatus(objectiveId, profileId, status) {
+  const { error } = await AUTH.from('mt_objective_assignees')
+    .update({ status })
+    .eq('objective_id', objectiveId)
+    .eq('profile_id', profileId);
+  if (error) throw error;
+}
+
+export async function dbDeleteObjective(id) {
+  const { error } = await AUTH.from('mt_objectives').delete().eq('id', id);
+  if (error) throw error;
+}
+
+export async function dbCreateIdea(body, authorId = null) {
+  const id = authorId ?? (await getSession())?.user?.id;
+  const { data, error } = await AUTH.from('mt_ideas')
+    .insert({ author_id: id, body })
+    .select('id,author_id,body,status,objective_id,created_at,updated_at')
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function dbDiscardIdea(id) {
+  const { error } = await AUTH.from('mt_ideas')
+    .update({ status: 'descartada', updated_at: new Date().toISOString() })
+    .eq('id', id);
+  if (error) throw error;
+}
+
+export async function dbDeleteIdea(id) {
+  const { error } = await AUTH.from('mt_ideas').delete().eq('id', id);
   if (error) throw error;
 }
 

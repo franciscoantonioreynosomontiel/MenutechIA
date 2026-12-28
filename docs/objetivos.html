@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Objetivos · MenutechIA</title>
+    <meta name="description" content="Objetivos del equipo" />
+    <meta name="theme-color" content="#faf7f2" />
+    <link rel="stylesheet" href="assets/styles.css" />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="page page-objectives">
+    <header class="page-header">
+      <a class="brand" href="objetivos.html">MenutechIA</a>
+      <nav class="page-nav">
+        <a href="index.html" id="nav-chat">Chat</a>
+        <a class="active" href="objetivos.html">Objetivos</a>
+        <a href="configuracion.html" id="nav-config" class="hidden">Configuración</a>
+        <span class="user-chip">
+          <span class="user-email" id="nav-email"></span>
+        </span>
+        <button class="btn btn-ghost btn-sm" id="logout" type="button">Salir</button>
+      </nav>
+    </header>
+
+    <main class="page-main obj-main">
+      <section class="obj-hero">
+        <div class="obj-hero-copy">
+          <h1 id="obj-title">Objetivos</h1>
+          <div class="obj-hero-pills" id="obj-hero-pills"></div>
+        </div>
+        <div class="obj-ring" id="obj-ring" aria-hidden="true">
+          <svg viewBox="0 0 120 120">
+            <circle class="ring-track" cx="60" cy="60" r="50"></circle>
+            <circle class="ring-value" id="ring-value" cx="60" cy="60" r="50"></circle>
+          </svg>
+          <div class="ring-center">
+            <span class="ring-percent" id="ring-percent">0%</span>
+            <span class="ring-icon" id="ring-icon"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="stat-grid" id="obj-stats" aria-label="Resumen"></section>
+
+      <section class="card obj-composer hidden" id="objective-composer">
+        <form id="objective-form" class="obj-composer-form">
+          <div class="obj-composer-row">
+            <input id="objective-title" maxlength="200" placeholder="Nuevo objetivo" autocomplete="off" aria-label="Nuevo objetivo" />
+            <button class="btn btn-primary obj-add" id="objective-submit" type="submit" aria-label="Crear objetivo"></button>
+          </div>
+          <div class="idea-origin hidden" id="idea-origin">
+            <span class="idea-origin-text" id="idea-origin-text"></span>
+            <button class="icon-btn" id="idea-origin-clear" type="button" aria-label="Quitar idea"></button>
+          </div>
+          <div class="assignee-picker" id="assignee-picker" role="group" aria-label="Asignar a"></div>
+        </form>
+        <div class="form-error hidden" id="objective-error" role="alert"></div>
+      </section>
+
+      <section class="board-section" id="board-section">
+        <div class="board-head">
+          <h2 id="board-title">Objetivos</h2>
+          <span class="count-pill" id="board-count">0</span>
+        </div>
+        <div class="board" id="board"></div>
+      </section>
+
+      <section class="card ideas-card hidden" id="ideas-card">
+        <div class="card-head">
+          <div class="section-heading">
+            <span class="section-ico" id="ideas-icon"></span>
+            <div>
+              <h2>Ideas</h2>
+            </div>
+          </div>
+          <span class="count-pill" id="ideas-count">0</span>
+        </div>
+        <form id="idea-form" class="idea-form">
+          <input id="idea-input" maxlength="500" placeholder="Escribe una idea" autocomplete="off" aria-label="Nueva idea" />
+          <button class="send idea-send" id="idea-submit" type="submit" aria-label="Enviar idea"></button>
+        </form>
+        <div class="idea-list" id="ideas-list"></div>
+      </section>
+
+      <section class="report-section hidden" id="report-section">
+        <div class="report-grid" id="report-people"></div>
+        <div class="card report-card">
+          <div class="card-head">
+            <div class="section-heading">
+              <span class="section-ico" id="report-icon"></span>
+              <div>
+                <h2>Detalle</h2>
+              </div>
+            </div>
+            <span class="count-pill" id="report-count">0</span>
+          </div>
+          <div class="report-table-wrap">
+            <table class="report-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Objetivo</th>
+                  <th>Persona</th>
+                  <th>Estado</th>
+                  <th>Tiempo</th>
+                </tr>
+              </thead>
+              <tbody id="report-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card timeline-card">
+          <div class="card-head">
+            <div class="section-heading">
+              <span class="section-ico" id="timeline-icon"></span>
+              <div>
+                <h2>Actividad</h2>
+              </div>
+            </div>
+          </div>
+          <div class="timeline" id="timeline"></div>
+        </div>
+      </section>
+    </main>
+
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/vendor/supabase.js"></script>
+    <script type="module" src="assets/js/objetivos.js"></script>
+  </body>
+</html>
