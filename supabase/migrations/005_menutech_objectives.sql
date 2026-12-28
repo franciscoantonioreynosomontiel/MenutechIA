@@ -3,6 +3,13 @@
 -- Ejecutar después de 004_menutech_roles_monitor.sql.
 -- Solo crea objetos mt_* y redefine funciones mt_*; no toca tablas existentes.
 
+do $$
+begin
+  if to_regprocedure('public.mt_is_active()') is null then
+    raise exception 'Falta la migración 004_menutech_roles_monitor.sql. Ejecútala antes de la 005.';
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------------------
 -- Monitor deja de usar cuentas y chat: su única vista es el reporte de
 -- objetivos. Un dev conserva su cuenta; un admin sigue viendo las cuentas de
