@@ -100,12 +100,12 @@ function ownerOptions(account) {
   const current = account.owner_id === ctx?.profile?.id ? '' : account.owner_id;
   const options = ['<option value="">Sin asignar</option>'];
   for (const profile of profiles) {
-    if (profile.role === 'admin') continue;
+    if (profile.role !== 'dev') continue;
     options.push(
       `<option value="${escapeHtml(profile.id)}" ${profile.id === current ? 'selected' : ''}>${escapeHtml(ownerName(profile))}</option>`,
     );
   }
-  if (current && !profiles.some((profile) => profile.id === current && profile.role !== 'admin')) {
+  if (current && !profiles.some((profile) => profile.id === current && profile.role === 'dev')) {
     const profile = profiles.find((item) => item.id === current);
     if (profile) options.push(`<option value="${escapeHtml(profile.id)}" selected>${escapeHtml(ownerName(profile))}</option>`);
   }
@@ -392,8 +392,8 @@ async function handleRoleChange(event) {
   if (!profile) return;
   const role = select.value;
   if (role === profile.role) return;
-  if (role === 'admin' && assignedApiNames(profile.id).length) {
-    const ok = confirmAction('Un admin no puede usar cuentas. La persona perderá el acceso al chat de sus cuentas. ¿Continuar?');
+  if ((role === 'admin' || role === 'monitor') && assignedApiNames(profile.id).length) {
+    const ok = confirmAction('Ese rol no puede usar cuentas. La persona perderá el acceso al chat de sus cuentas. ¿Continuar?');
     if (!ok) {
       select.value = profile.role;
       return;

@@ -20,6 +20,7 @@ import {
   friendlyError,
   getAuthContext,
   isAdmin,
+  isMonitor,
   isSuperadmin,
   loadAccounts,
   relativeTime,
@@ -61,6 +62,7 @@ const nodes = {
   accountPill: document.getElementById('account-pill'),
   userEmail: document.getElementById('user-email'),
   configLink: document.getElementById('config-link'),
+  objectivesLink: document.getElementById('objectives-link'),
   logout: document.getElementById('logout'),
   newConversation: document.getElementById('new-conversation'),
   refreshHistory: document.getElementById('refresh-history'),
@@ -195,6 +197,7 @@ async function loadRepositories(epoch) {
 function renderUserChip() {
   nodes.userEmail.textContent = state.ctx?.profile?.email ?? '';
   nodes.configLink.classList.toggle('hidden', !isSuperadmin(state.ctx?.profile));
+  nodes.objectivesLink.classList.toggle('hidden', isMonitor(state.ctx?.profile));
 }
 
 function renderHeader() {
@@ -852,6 +855,10 @@ async function boot() {
     state.ctx = await getAuthContext();
     if (!state.ctx) {
       location.replace('login.html');
+      return;
+    }
+    if (isMonitor(state.ctx.profile)) {
+      location.replace('objetivos.html');
       return;
     }
     state.accounts = await loadAccounts();
