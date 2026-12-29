@@ -1,8 +1,8 @@
 # MenutechIA
 
 Chat propio para usar **OpenHands Cloud** sobre los repositorios de GitHub de cada
-persona del equipo, con un tablero visual de objetivos e ideas. El frontend es
-HTML, CSS y JavaScript; Supabase aporta login, aislamiento de datos y
+persona del equipo, con paneles laterales de objetivos e ideas dentro del chat. El
+frontend es HTML, CSS y JavaScript; Supabase aporta login, aislamiento de datos y
 almacenamiento cifrado de las claves.
 
 ## Páginas
@@ -10,9 +10,9 @@ almacenamiento cifrado de las claves.
 | Página | Para qué sirve |
 |---|---|
 | `docs/login.html` | Entrar con correo y contraseña. |
-| `docs/index.html` | Chat. Cada usuario ve su cuenta y elige el repositorio de su GitHub. |
-| `docs/objetivos.html` | Objetivos, ideas y reporte. Cambia según el rol. |
-| `docs/configuracion.html` | Solo para quien administra: usuarios, cuentas, claves y repositorio por defecto. |
+| `docs/index.html` | Chat con los paneles laterales de **Objetivos** (izquierda) e **Ideas** (derecha). |
+| `docs/objetivos.html` | Panel de objetivos a página completa para el rol `monitor`. |
+| `docs/configuracion.html` | Solo para el superadmin: usuarios, fichas, claves y repositorio por defecto. |
 
 Las páginas comparten módulos en `docs/assets/js/`. La separación real la hace
 **RLS** en Supabase, no el HTML: aunque alguien abra otra URL, la base de datos no
@@ -22,12 +22,12 @@ le devuelve datos ajenos.
 
 - **Quien administra (superadmin)** ve todas las cuentas, todos los perfiles, los
   objetivos y entra en Configuración.
-- **Un dev** ve solo su cuenta, su chat y los objetivos que tenga asignados. Puede
-  enviar su trabajo a revisión y proponer ideas.
-- **Un admin** ve las cuentas de los devs, su espejo y todos los objetivos, pero no
-  puede usar cuentas, obtener claves ni cambiar objetivos.
-- **Un monitor** solo ve el reporte de objetivos: fechas, persona, estado, tiempo y
-  actividad. No entra al chat ni ve ideas.
+- **Un dev** ve solo su cuenta, su chat y sus objetivos en el panel izquierdo. Puede
+  marcar su trabajo como enviado a revisión y proponer ideas en el panel derecho.
+- **Un admin** ve las cuentas de los devs, su espejo y los objetivos de cada dev en
+  pestañas dentro del panel, sin crear ni aprobar nada.
+- **Un monitor** solo ve el panel de objetivos a página completa: por dev, con
+  fechas y estado de conexión. No entra al chat ni ve ideas.
 - No hay registro público. Los usuarios se crean desde Configuración o desde
   Supabase Authentication.
 - Los roles solo se muestran en Configuración y solo para quien administra. Los
@@ -76,14 +76,15 @@ supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
 supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
+supabase/migrations/006_menutech_objective_repo.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
 la función que comprueba si una clave existe en Vault. La 003 impide que un admin o
 monitor use una cuenta aunque quede a su nombre. La 004 añade el rol
 `monitor` y el estado de conexión de cada persona. La 005 añade objetivos,
-asignaciones, actividad e ideas, y deja al `monitor` solo con el reporte de
-objetivos.
+asignaciones, actividad e ideas. La 006 añade el enlace de repositorio opcional por
+objetivo y deja que los devs vean el nombre de quien propuso una idea.
 
 ### 2. Crear la primera persona que administra
 
@@ -101,10 +102,11 @@ cuentas de ejemplo.
 inicial y rol. El correo se confirma automáticamente.
 
 Roles disponibles: `dev` (usa el chat con su cuenta y ve sus objetivos), `monitor`
-(solo reporte de objetivos), `admin` (solo lectura de cuentas de devs/monitores y
-objetivos) y `superadmin` (acceso total, no se asigna desde la interfaz). En la
-lista de usuarios, quien administra puede cambiar el rol, editar nombre, correo o
-contraseña, desconectar/reconectar y eliminar.
+(solo el panel de objetivos), `admin` (solo lectura de cuentas de devs/monitores y
+objetivos) y `superadmin` (acceso total, no se asigna desde la interfaz). Al crear
+un `dev`, su ficha de cuenta aparece en la sección **Cuentas** para completar la
+clave y el repositorio. En la lista de usuarios, quien administra puede cambiar el
+rol, editar nombre, correo o contraseña, desconectar/reconectar y eliminar.
 
 **B. Desde Supabase.** En **Authentication → Users**, crea las cuentas. Después
 ejecuta `supabase/seed.example.sql` cambiando `ADMIN_EMAIL`, o deja que cada
@@ -214,22 +216,23 @@ asistente deja los cambios y espera la siguiente instrucción.
 
 ## Objetivos e ideas
 
-`objetivos.html` es un tablero visual con tres columnas: **Pendiente**, **En
-revisión** y **Completado**.
+Los paneles viven en `index.html`: una pestaña vertical **Objetivos** a la izquierda
+y otra **Ideas** a la derecha. Se abren y cierran sin salir del chat. No hay
+contadores ni resúmenes: solo la lista y su estado.
 
-- El superadmin escribe el objetivo y elige uno o varios devs con chips de avatar.
-- Cada dev ve solo sus objetivos y los de sus compañeros de asignación. Al
-  terminar, pulsa **Enviar a revisión**.
-- El superadmin **Aprueba** o **Devuelve** cada asignación. Cuando todas las
-  personas están completas, la tarjeta se mueve a **Completado** y el título se
-  tacha con animación.
-- Admin y monitor solo observan. El monitor además tiene un reporte con fecha,
-  objetivo, persona, estado, tiempo, avance por persona y actividad.
-- Cualquier perfil activo excepto `monitor` puede escribir ideas. El superadmin
-  puede convertir una idea en objetivo, descartarla o eliminarla. El autor puede
-  borrar su propia idea mientras siga nueva.
-- Un `monitor` que abra el chat es redirigido al reporte; la base tampoco le
-  devuelve cuentas ni conversaciones.
+- El superadmin escribe el objetivo, elige uno o varios devs con chips de avatar y
+  puede añadir un enlace de repositorio opcional.
+- Cada dev ve solo sus objetivos. Pulsa **Enviar a revisión** cuando termina. El
+  superadmin **Aprueba** o **Devuelve**; al aprobar, el título se tacha.
+- Admin y superadmin despliegan el panel y cambian de dev con pestañas. Dentro de
+  cada dev aparecen sus pendientes, lo enviado a revisión y lo finalizado. El admin
+  solo observa.
+- Cualquier perfil activo excepto `monitor` escribe ideas en el panel derecho. Cada
+  idea muestra su autor y la fecha, y se puede filtrar por autor. El superadmin (o
+  el propio autor, mientras siga nueva) puede eliminarla.
+- El `monitor` entra siempre en `objetivos.html`, un panel a página completa con
+  las pestañas de cada dev, sus fechas y si está conectado. No ve el chat, las
+  cuentas, las claves ni las ideas.
 
 ## Permisos y seguridad
 
@@ -240,8 +243,8 @@ revisión** y **Completado**.
 - El superadmin puede leer y usar todas las cuentas.
 - Un admin ve las cuentas de los devs y su espejo, pero no puede usar una cuenta ni
   obtener su clave.
-- Un monitor no ve cuentas, conversaciones, claves ni ideas; solo objetivos y su
-  reporte.
+- Un monitor no ve cuentas, conversaciones, claves ni ideas; solo el panel de
+  objetivos.
 - Un dev solo puede cambiar su propia asignación entre `pendiente` y `en_revision`.
   La base rechaza cualquier intento de aprobarse o de tocar la fila de otra persona.
 - Solo el superadmin crea objetivos, los asigna, aprueba, devuelve y borra.
@@ -256,14 +259,15 @@ revisión** y **Completado**.
 docs/
   index.html                    chat
   login.html                    acceso
-  objetivos.html                objetivos, ideas y reporte
+  objetivos.html                panel de objetivos del monitor
   configuracion.html            administración
   assets/styles.css             tema claro con naranja
   assets/js/core.js             Supabase, auth, RLS, Vault, cliente OpenHands, formato
   assets/js/login.js            página de acceso
   assets/js/chat.js             chat limpio y espejo
-  assets/js/objetivos.js        tablero, ideas y reporte
-  assets/js/configuracion.js    usuarios y cuentas
+  assets/js/panels.js           paneles de objetivos e ideas
+  assets/js/monitor.js          panel a página completa del monitor
+  assets/js/configuracion.js    usuarios, fichas y cuentas
   assets/js/util.js             escapeHtml, el, toast, relativeTime
   assets/js/config.js           URL y anon key de Supabase
   assets/js/vendor/supabase.js
@@ -273,6 +277,7 @@ supabase/
   migrations/003_menutech_admin_readonly.sql
   migrations/004_menutech_roles_monitor.sql
   migrations/005_menutech_objectives.sql
+  migrations/006_menutech_objective_repo.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql

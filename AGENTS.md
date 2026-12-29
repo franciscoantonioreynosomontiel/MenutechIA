@@ -4,8 +4,8 @@ Memoria del repositorio para futuras sesiones.
 
 ## Qué es
 
-Chat estático (`docs/`) sobre **OpenHands Cloud** y tablero visual de objetivos e
-ideas. El frontend es HTML/CSS/JS; Supabase aporta Auth, Postgres con RLS y Vault
+Chat estático (`docs/`) sobre **OpenHands Cloud** con paneles laterales de objetivos
+e ideas dentro del chat. El frontend es HTML/CSS/JS; Supabase aporta Auth, Postgres con RLS y Vault
 para las claves. Se publica con GitHub Pages desde `/docs`.
 
 Decisión actual: multiusuario con Supabase y páginas separadas. No hay servidor
@@ -20,12 +20,12 @@ rol en Configuración y solo para el superadmin**. Reglas visibles:
 
 - El superadmin ve todas las cuentas, todos los perfiles, el espejo y entra en
   Configuración.
-- Un `dev` ve solo su cuenta, su chat y los objetivos que tenga asignados; puede
-  cambiar de repositorio entre los de su cuenta de repositorios.
-- Un perfil `admin` ve las cuentas de `dev`, su espejo y todos los objetivos,
-  sin poder usar cuentas ni obtener claves.
-- `monitor` solo entra al reporte de objetivos: no ve chats, cuentas, claves ni
-  ideas. Su interfaz es únicamente `objetivos.html` en modo lectura.
+- Un `dev` ve solo su cuenta, su chat y sus objetivos en el panel izquierdo; puede
+  cambiar de repositorio entre los de su cuenta de repositorios y proponer ideas.
+- Un perfil `admin` ve las cuentas de `dev`, su espejo y los objetivos de cada dev
+  en pestañas del panel, sin poder usar cuentas, obtener claves ni cambiar estados.
+- `monitor` solo entra al panel de objetivos a página completa: no ve chats,
+  cuentas, claves ni ideas. Su interfaz es únicamente `objetivos.html`.
 - Todos los perfiles activos excepto `monitor` pueden proponer ideas. Solo el
   superadmin crea objetivos, los asigna y aprueba o devuelve el trabajo.
 
@@ -34,14 +34,15 @@ rol en Configuración y solo para el superadmin**. Reglas visibles:
 ```text
 docs/index.html                 chat
 docs/login.html                 acceso
-docs/objetivos.html             objetivos, ideas y reporte
-docs/configuracion.html         administración (usuarios y cuentas)
+docs/objetivos.html             panel de objetivos del monitor
+docs/configuracion.html         administración (solo superadmin)
 docs/assets/styles.css          tema claro con naranjas (#f97316)
 docs/assets/js/core.js          Supabase, auth, RLS, Vault, OhClient, formato
 docs/assets/js/login.js         lógica del login
 docs/assets/js/chat.js          chat limpio y espejo
-docs/assets/js/objetivos.js     tablero, ideas y reporte por rol
-docs/assets/js/configuracion.js usuarios y cuentas
+docs/assets/js/panels.js        paneles de objetivos e ideas
+docs/assets/js/monitor.js       panel a página completa del monitor
+docs/assets/js/configuracion.js usuarios, fichas y cuentas
 docs/assets/js/util.js          escapeHtml, el, toast, relativeTime
 docs/assets/js/config.js        URL y anon key de Supabase
 docs/assets/js/vendor/supabase.js
@@ -50,6 +51,7 @@ supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
 supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
+supabase/migrations/006_menutech_objective_repo.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/seed.example.sql
@@ -70,9 +72,9 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
 - `mt_conversations(id, account_id, oh_conversation_id, title,
   execution_status, selected_repository, ...)`.
 - `mt_messages(id, conversation_id, oh_event_id, role, body, ...)`.
-- `mt_objectives(id, title, status, created_by, source_idea_id, created_at,
-  updated_at, completed_at)`; `status` es `pendiente`, `en_revision` o
-  `completado` y se deriva de las asignaciones.
+- `mt_objectives(id, title, status, created_by, source_idea_id, repository_url,
+  created_at, updated_at, completed_at)`; `status` es `pendiente`, `en_revision`
+  o `completado` y se deriva de las asignaciones. `repository_url` es opcional.
 - `mt_objective_assignees(objective_id, profile_id, status, submitted_at,
   reviewed_at, reviewed_by, updated_at)`; una fila por dev asignado.
 - `mt_objective_events(id, objective_id, profile_id, assignee_id, kind,
@@ -95,8 +97,9 @@ Funciones clave:
   asignado.
 - `mt_shares_objective(profile_id)`: deja que un dev vea a sus compañeros de
   objetivo sin abrir el resto de perfiles.
-- `mt_create_objective(title, assignees, idea_id)`: solo superadmin; crea el
-  objetivo, asigna devs activos y, si viene de una idea, la marca como objetivo.
+- `mt_create_objective(title, assignees, idea_id, repository_url)`: solo
+  superadmin; crea el objetivo, asigna devs activos y, si viene de una idea, la
+  marca como objetivo.
 - Triggers: `mt_guard_assignee_changes` impide que un dev cambie la fila de otra
   persona o se apruebe solo; `mt_touch_assignee` guarda fechas;
   `mt_sync_objective` recalcula el estado global; `mt_log_objective_event` escribe
@@ -119,32 +122,32 @@ Funciones clave:
 6. El navegador del usuario sincroniza un espejo limpio de mensajes para que el
    perfil `admin` vea la actividad sin recibir la clave.
 7. Configuración tiene dos secciones: **Usuarios** (alta con rol; editar nombre,
-   correo o contraseña; cambiar rol; desconectar/reconectar; eliminar) y **Cuentas**
-   (3 tarjetas; sin formulario de alta). La lista de usuarios y sus acciones solo
-   existen para el superadmin. Cada tarjeta tiene usuario asignado, cuenta de
-   repositorios, clave, repositorio por defecto y modo automático. La principal se
-   marca con una etiqueta y no se puede desasignar. Las secundarias sin dueño
-   muestran **Sin asignar** en lugar del nombre del superadmin. La clave se pega en
-   la tarjeta y se guarda con `mt_set_secret`; no hay SQL visible.
+   correo o contraseña; cambiar rol; desconectar/reconectar; eliminar) y **Cuentas**.
+   Solo la ve el superadmin. Al principio solo aparece la tarjeta principal; al
+   crear un `dev` se crea su ficha y el superadmin completa nombre de la tarjeta,
+   usuario, clave, cuenta de repositorios, repositorio por defecto y modo
+   automático. La principal se marca con una etiqueta y no se puede desasignar. La
+   clave se pega en la tarjeta y se guarda con `mt_set_secret`; no hay SQL visible.
 8. El chat no tiene botones de PR ni de main. El asistente trabaja, resume y
    pregunta en la conversación si se quiere preparar la propuesta de cambios. El
    modo automático añade `system_message_suffix` para push directo a la rama
    principal. El interruptor automático es solo para superadmin y empieza apagado.
-9. `objetivos.html` es el tablero visual. El superadmin escribe el objetivo y
-   elige uno o varios devs con chips de avatar. Cada dev ve solo sus objetivos y
-   los de sus compañeros de asignación. Al terminar, pulsa **Enviar a revisión**;
-   el superadmin **Aprueba** o **Devuelve**. Cuando todas las personas de un
-   objetivo están completas, el objetivo se tacha y se anima.
-10. El superadmin también puede aprobar directamente desde la tarjeta y borrar
-    objetivos. Admin y monitor solo observan. El reporte del monitor muestra
-    fechas, persona, objetivo, estado, tiempo, avance por persona y actividad.
-11. Cualquier perfil activo excepto `monitor` puede escribir ideas en
-    `objetivos.html`. El superadmin puede convertir una idea en objetivo: el texto
-    pasa al formulario, elige devs y al crear queda enlazada la idea. También
-    puede descartarla o eliminarla; cada autor puede borrar su propia idea nueva.
-12. `objetivos.html` refresca cada 20 s y al volver a la pestaña, pero no vuelve a
-    pintar si los datos no cambiaron. Ese detalle evita que las animaciones de
-    entrada se repitan en cada sondeo.
+9. `index.html` monta `panels.js`: pestaña vertical **Objetivos** a la izquierda y
+   **Ideas** a la derecha. Se abren y cierran sin salir del chat. No hay
+   contadores, resúmenes ni párrafos explicativos.
+10. El superadmin escribe el objetivo, elige devs con chips y puede añadir un
+    enlace de repositorio opcional. Cada dev ve solo sus objetivos y pulsa
+    **Enviar a revisión**; el superadmin **Aprueba** o **Devuelve**. Al aprobar,
+    el título se tacha. Superadmin y admin cambian de dev con pestañas y ven sus
+    pendientes, enviados y finalizados. El admin solo observa.
+11. Cualquier perfil activo excepto `monitor` escribe ideas en el panel derecho.
+    Cada idea muestra autor y fecha; el filtro superior permite ver las de una
+    persona. El superadmin puede borrar cualquier idea; el autor, la suya mientras
+    siga `nueva`.
+12. Los paneles refrescan cada 20 s y al volver a la pestaña, pero no repintan si
+    los datos no cambiaron. Así no se repiten las animaciones. `objetivos.html`
+    usa el mismo panel en modo monitor: pestañas por dev, fechas y estado de
+    conexión, sin chat ni ideas.
 
 ## Endpoints de OpenHands
 
@@ -190,14 +193,16 @@ Funciones clave:
 - Solo el superadmin crea objetivos, los asigna y aprueba o devuelve. Un dev solo
   puede cambiar el estado de su propia asignación entre `pendiente` y
   `en_revision`; nunca puede aprobarse.
-- Admin y monitor ven los objetivos, pero no escriben en ellos. `monitor` ve además
-  el reporte completo con fechas, persona, estado, tiempo y actividad.
-- Las ideas las puede proponer cualquier perfil activo excepto `monitor`. Solo el
-  superadmin las convierte en objetivo o las descarta; el autor puede borrar su
-  idea mientras siga `nueva`.
-- La interfaz de objetivos es visual: tarjetas, avatares, anillos de avance,
-  tachado y animaciones. No añadir párrafos explicativos ni tutoriales; las
-  etiquetas cortas (`Pendiente`, `En revisión`, `Completado`) sí son válidas.
+- Admin y monitor ven los objetivos, pero no escriben en ellos. `monitor` ve las
+  fechas por dev y si está conectado, sin chat ni ideas.
+- Las ideas las puede proponer cualquier perfil activo excepto `monitor`. El
+  superadmin puede borrarlas; el autor puede borrar la suya mientras siga `nueva`.
+- La interfaz es visual y limpia: paneles laterales, pestañas de devs, tarjetas,
+  avatares, tachado y animaciones. No añadir contadores, resúmenes ni párrafos
+  explicativos. Las etiquetas cortas (`Pendiente`, `En revisión`, `Completado`)
+  sí son válidas.
+- Configuración es privada del superadmin. No mostrar su enlace a nadie más y no
+  pintar tarjetas de cuentas sin usuario `dev`; la principal sempre existe.
 - La seguridad de objetivos e ideas está en RLS y en `mt_guard_assignee_changes`;
   no confiar en ocultar botones en el HTML.
 - No tocar tablas existentes del proyecto Supabase. Todo lo nuevo usa `mt_`.
@@ -230,15 +235,17 @@ servidor local que simula Supabase y OpenHands:
   Vault y Edge Function `manage-users` (con respaldo `create-user`).
 - OpenHands falso: `users/me`, repositorios, conversaciones, start-tasks, eventos y
   send-message.
-- Escenarios: superadmin (3 tarjetas sin alta, principal, asignar usuario/cuenta
-  de repositorios, clave, switch auto, chat con repositorio, alta con rol, cambio
-  de rol, editar, desconectar/reconectar y eliminar), usuario normal (solo su
-  cuenta, selector de repositorio, sin Configuración), admin (espejo, sin
-  composer), login, móvil.
-- Objetivos: superadmin crea con chips de dev, convierte ideas, aprueba y las
-  tarjetas se tachan; dev ve solo sus objetivos y envía a revisión; admin ve el
-  tablero sin acciones; monitor ve solo el reporte, sin chat ni ideas; móvil sin
-  desbordamiento horizontal y el reporte se apila en tarjetas.
+- Escenarios: superadmin (tarjeta principal, ficha automática al crear dev,
+  asignar usuario/cuenta de repositorios, clave, switch auto, chat con
+  repositorio, alta con rol, cambio de rol, editar, desconectar/reconectar y
+  eliminar), usuario normal (solo su cuenta, selector de repositorio, sin
+  Configuración), admin (espejo, sin composer), login, móvil.
+- Paneles: superadmin crea con chips y enlace de repositorio, aprueba y la
+  tarjeta se tacha; dev ve solo sus objetivos y envía a revisión; admin ve las
+  pestañas de devs sin acciones; monitor ve el panel completo con fechas y estado
+  de conexión, sin chat ni ideas; ideas con autor y filtro; móvil sin
+  desbordamiento horizontal. Configuración muestra solo la tarjeta principal
+  cuando no hay devs y una ficha por dev cuando existen.
 - La base se prueba con PostgreSQL real y stubs de `auth`/`vault`: RLS por rol,
   `mt_create_objective`, transiciones de estado, eventos y borrado. El script vive
   en `/tmp/mtpgt` (no se versiona) y debe terminar con `ALL TESTS PASSED`.
@@ -249,31 +256,37 @@ servidor local que simula Supabase y OpenHands:
   `#user-role`, el selector de rol en cada fila de usuario y `#repo-select` en el
   chat; y que no hay desbordamiento horizontal en móvil.
 
-El arnés vive en `/tmp/menutech-test` (no se versiona). Comando:
+El arnés vive en `/tmp/menutech-ui` (no se versiona). Sirve `/docs` con un
+servidor estático, inyecta un Supabase falso y ejecuta Chromium con
+`puppeteer-core`. Comando:
 
 ```bash
-cd /tmp/menutech-test
-node server.mjs &
+cd /tmp/menutech-ui
 node test.mjs
 ```
+
+Comprueba paneles, permisos por rol, creación con enlace de repositorio, marcado a
+revisión, ideas con filtro, ficha automática al crear un dev, Configuración
+privada y el cajón móvil.
 
 ## Puesta en marcha
 
 1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql`,
-   `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql` y
-   `005_menutech_objectives.sql`.
+   `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql`,
+   `005_menutech_objectives.sql` y `006_menutech_objective_repo.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
-3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol, o
-   crearlos desde Authentication.
-4. En Configuración, asignar usuario y cuenta de repositorios en cada cuenta,
-   pegar la clave y pulsar **Guardar clave**. No hay botón de alta: las cuentas ya
-   deben existir.
+3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
+   crear un `dev` aparece su ficha automáticamente.
+4. En Configuración, completar cada ficha de dev: nombre de la tarjeta, usuario,
+   cuenta de repositorios, clave y pulsar **Guardar clave**. La principal del
+   superadmin ya existe.
 5. Conectar la cuenta de repositorios dentro de cada cuenta interna. En
    Configuración se puede fijar un repositorio por defecto; en el chat cada persona
    elige el suyo.
-6. Entrar en **Objetivos** como superadmin, escribir el primer objetivo y asignarlo
-   a uno o varios devs. Las ideas las puede proponer el resto del equipo; el
-   superadmin las convierte en objetivos. El `monitor` solo verá el reporte.
+6. Abrir el panel **Objetivos** en el chat, escribir el primer objetivo, elegir
+   devs y, si hace falta, pegar el enlace del repositorio. El panel **Ideas** queda
+   a la derecha para el resto del equipo. El `monitor` solo verá el panel de
+   objetivos.
 
 Detalle completo en `supabase/README.md`.

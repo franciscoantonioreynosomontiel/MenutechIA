@@ -44,7 +44,8 @@ async function destinationFor(ctx) {
   if (!isSuperadmin(ctx.profile)) return nextPage;
   try {
     const accounts = await loadAccounts();
-    return accounts.length ? nextPage : 'configuracion.html';
+    const hasOwn = accounts.some((account) => account.owner_id === ctx.profile.id);
+    return hasOwn ? nextPage : 'configuracion.html';
   } catch {
     return nextPage;
   }

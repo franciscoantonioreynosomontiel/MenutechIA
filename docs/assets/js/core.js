@@ -484,9 +484,17 @@ export async function dbUpsertMessages(rows) {
 }
 
 export async function loadObjectives() {
-  const { data, error } = await AUTH.from('mt_objectives')
-    .select('id,title,status,created_by,source_idea_id,created_at,updated_at,completed_at')
+  const columns = 'id,title,status,created_by,source_idea_id,repository_url,created_at,updated_at,completed_at';
+  let { data, error } = await AUTH.from('mt_objectives')
+    .select(columns)
     .order('created_at', { ascending: false });
+  if (error && /repository_url|column .* does not exist|schema cache/i.test(error.message)) {
+    const fallback = await AUTH.from('mt_objectives')
+      .select('id,title,status,created_by,source_idea_id,created_at,updated_at,completed_at')
+      .order('created_at', { ascending: false });
+    data = (fallback.data ?? []).map((objective) => ({ ...objective, repository_url: null }));
+    error = fallback.error;
+  }
   if (error) throw error;
   return data ?? [];
 }
@@ -515,12 +523,29 @@ export async function loadIdeas() {
   return data ?? [];
 }
 
-export async function dbCreateObjective({ title, assignees, ideaId = null }) {
-  const { data, error } = await AUTH.rpc('mt_create_objective', {
+export async function dbCreateObjective({ title, assignees, repositoryUrl = null, ideaId = null }) {
+  let { data, error } = await AUTH.rpc('mt_create_objective', {
     p_title: title,
     p_assignees: assignees,
     p_idea_id: ideaId,
+    p_repository_url: repositoryUrl,
   });
+  if (error && /could not find the function|function .* does not exist|schema cache/i.test(error.message)) {
+    const fallback = await AUTH.rpc('mt_create_objective', {
+      p_title: title,
+      p_assignees: assignees,
+      p_idea_id: ideaId,
+    });
+    data = fallback.data;
+    error = fallback.error;
+    if (!error && repositoryUrl) {
+      try {
+        await AUTH.from('mt_objectives').update({ repository_url: repositoryUrl }).eq('id', data);
+      } catch {
+        // La migración 006 todavía no está aplicada.
+      }
+    }
+  }
   if (error) throw error;
   return data;
 }

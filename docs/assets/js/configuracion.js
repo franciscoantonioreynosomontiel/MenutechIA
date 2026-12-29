@@ -5,6 +5,7 @@ import {
   cleanBrandText,
   confirmAction,
   createKeyLoader,
+  dbCreateAccount,
   dbCreateUser,
   dbDeleteUser,
   dbSetSecret,
@@ -58,9 +59,10 @@ function renderNav() {
 }
 
 function mainAccount() {
+  const mine = accounts.filter((account) => account.owner_id === ctx?.profile?.id);
   return (
-    accounts.find((account) => /principal/i.test(account?.label ?? '') || account?.slug === 'principal') ??
-    accounts[0] ??
+    mine.find((account) => /principal/i.test(account?.label ?? '') || account?.slug === 'principal') ??
+    mine[0] ??
     null
   );
 }
@@ -74,6 +76,82 @@ function orderedAccounts() {
     if (isMainAccount(a) !== isMainAccount(b)) return isMainAccount(a) ? -1 : 1;
     return String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''));
   });
+}
+
+function devOwnerIds() {
+  return new Set(profiles.filter((profile) => profile.role === 'dev').map((profile) => profile.id));
+}
+
+function visibleAccounts() {
+  const owners = devOwnerIds();
+  return orderedAccounts().filter((account) => isMainAccount(account) || owners.has(account.owner_id));
+}
+
+function slugify(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+function nextSlug(base) {
+  const takenSlugs = new Set(accounts.map((account) => account.slug));
+  const takenSecrets = new Set(accounts.map((account) => account.vault_secret_name));
+  let slug = base;
+  let index = 2;
+  while (takenSlugs.has(slug) || takenSecrets.has(`menutech-${slug}`)) {
+    slug = `${base}-${index}`;
+    index += 1;
+  }
+  return slug;
+}
+
+function newCard({ label, base, ownerId }) {
+  const slug = nextSlug(base);
+  return dbCreateAccount({
+    label,
+    slug,
+    owner_id: ownerId,
+    vault_secret_name: `menutech-${slug}`,
+  });
+}
+
+async function createCardFor(profile) {
+  return newCard({
+    label: profile.display_name || profile.email || 'Dev',
+    base: slugify(profile.display_name || profile.email) || 'dev',
+    ownerId: profile.id,
+  });
+}
+
+async function ensureMainCard() {
+  if (mainAccount()) return;
+  try {
+    const created = await newCard({
+      label: 'Principal',
+      base: 'principal',
+      ownerId: ctx.profile.id,
+    });
+    if (created) accounts.push(created);
+  } catch {
+    // Si ya existe una cuenta principal oculta, se resolverá al recargar.
+  }
+}
+
+async function ensureDevCards() {
+  const owners = new Set(accounts.map((account) => account.owner_id));
+  for (const profile of profiles) {
+    if (profile.role !== 'dev' || owners.has(profile.id)) continue;
+    try {
+      const created = await createCardFor(profile);
+      if (created) accounts.push(created);
+    } catch {
+      // La ficha se puede completar más tarde desde Configuración.
+    }
+  }
 }
 
 function ownerName(profile) {
@@ -252,8 +330,7 @@ function repoBlock(account, hasKey) {
         <select data-action="repo" data-id="${escapeHtml(account.id)}">${repoOptions(account)}</select>
       </label>
       <button class="btn btn-sm" type="button" data-action="repos" data-id="${escapeHtml(account.id)}">Cargar repositorios</button>
-    </div>
-    <p class="hint">Puedes dejarlo vacío: cada persona elige el repositorio desde el chat.</p>`;
+    </div>`;
 }
 
 function keyBlock(account, hasKey, editingKey) {
@@ -284,7 +361,7 @@ function keyBlock(account, hasKey, editingKey) {
 
 function renderAccounts() {
   nodes.accountList.innerHTML = '';
-  const list = orderedAccounts();
+  const list = visibleAccounts();
   if (!list.length) {
     nodes.accountList.append(el('<p class="hint">No hay cuentas.</p>'));
     return;
@@ -311,6 +388,10 @@ function renderAccounts() {
 
         <div class="account-fields">
           <label class="field">
+            <span>Nombre de la tarjeta</span>
+            <input data-action="label" data-id="${escapeHtml(account.id)}" value="${escapeHtml(account.label ?? '')}" maxlength="80" autocomplete="off" />
+          </label>
+          <label class="field">
             <span>Usuario</span>
             <select data-action="owner" data-id="${escapeHtml(account.id)}" ${main ? 'disabled' : ''}>
               ${ownerOptions(account)}
@@ -332,7 +413,6 @@ function renderAccounts() {
           </span>
           <input class="switch" type="checkbox" data-action="auto" data-id="${escapeHtml(account.id)}" ${account.auto_main ? 'checked' : ''} />
         </label>
-        <p class="hint">Solo tú puedes activar la publicación directa en la rama principal.</p>
       </article>
     `);
     nodes.accountList.append(card);
@@ -342,6 +422,11 @@ function renderAccounts() {
 async function refresh() {
   profiles = await loadProfiles();
   accounts = await loadAccounts();
+  await ensureMainCard();
+  await ensureDevCards();
+  if (profiles.some((profile) => profile.role === 'dev' && !accounts.some((account) => account.owner_id === profile.id))) {
+    accounts = await loadAccounts();
+  }
   secrets = await loadAccountSecrets();
   const entries = await Promise.all(
     accounts.map(async (account) => {
@@ -372,7 +457,15 @@ async function handleCreateUser(event) {
     if (!fullName || !email || password.length < 6) {
       throw new Error('Completa nombre, correo y una contraseña de al menos 6 caracteres.');
     }
-    await dbCreateUser({ email, password, full_name: fullName, role });
+    const created = await dbCreateUser({ email, password, full_name: fullName, role });
+    if (role === 'dev' && created?.id) {
+      try {
+        await createCardFor({ id: created.id, display_name: fullName, email });
+        accounts = await loadAccounts();
+      } catch {
+        toast('Usuario creado. Completa su tarjeta abajo.', { type: 'info' });
+      }
+    }
     nodes.userForm.reset();
     nodes.userRole.value = 'dev';
     toast('Usuario creado.', { type: 'success' });
@@ -606,6 +699,29 @@ async function handleOwnerChange(event) {
   }
 }
 
+async function handleLabelChange(event) {
+  const input = event.target.closest('input[data-action="label"]');
+  if (!input) return;
+  const account = accounts.find((item) => item.id === input.dataset.id);
+  if (!account) return;
+  const value = input.value.trim();
+  if (!value) {
+    input.value = account.label ?? '';
+    return;
+  }
+  if (value === account.label) return;
+  input.disabled = true;
+  try {
+    await dbUpdateAccount(account.id, { label: value });
+    toast('Tarjeta actualizada.', { type: 'success' });
+    await refresh();
+  } catch (error) {
+    input.disabled = false;
+    input.value = account.label ?? '';
+    toast(friendlyError(error, 'No se pudo actualizar la tarjeta.'), { type: 'error' });
+  }
+}
+
 async function handleGithubChange(event) {
   const input = event.target.closest('input[data-action="github"]');
   if (!input) return;
@@ -666,6 +782,8 @@ async function handleAutoChange(event) {
 function handleAccountChange(event) {
   if (event.target.closest('select[data-action="owner"]')) {
     handleOwnerChange(event);
+  } else if (event.target.closest('input[data-action="label"]')) {
+    handleLabelChange(event);
   } else if (event.target.closest('input[data-action="github"]')) {
     handleGithubChange(event);
   } else if (event.target.closest('select[data-action="repo"]')) {
