@@ -31,6 +31,7 @@ import {
   toast,
   visibleMessage,
 } from './core.js';
+import { mountPanels } from './panels.js';
 
 const state = {
   ctx: null,
@@ -62,7 +63,6 @@ const nodes = {
   accountPill: document.getElementById('account-pill'),
   userEmail: document.getElementById('user-email'),
   configLink: document.getElementById('config-link'),
-  objectivesLink: document.getElementById('objectives-link'),
   logout: document.getElementById('logout'),
   newConversation: document.getElementById('new-conversation'),
   refreshHistory: document.getElementById('refresh-history'),
@@ -129,9 +129,10 @@ function accountName(account) {
 }
 
 function mainAccount() {
+  const mine = state.accounts.filter((account) => account.owner_id === state.ctx?.profile?.id);
   return (
-    state.accounts.find((account) => /principal/i.test(account?.label ?? '') || account?.slug === 'principal') ??
-    state.accounts[0] ??
+    mine.find((account) => /principal/i.test(account?.label ?? '') || account?.slug === 'principal') ??
+    mine[0] ??
     null
   );
 }
@@ -197,7 +198,6 @@ async function loadRepositories(epoch) {
 function renderUserChip() {
   nodes.userEmail.textContent = state.ctx?.profile?.email ?? '';
   nodes.configLink.classList.toggle('hidden', !isSuperadmin(state.ctx?.profile));
-  nodes.objectivesLink.classList.toggle('hidden', isMonitor(state.ctx?.profile));
 }
 
 function renderHeader() {
@@ -862,9 +862,14 @@ async function boot() {
       return;
     }
     state.accounts = await loadAccounts();
+    if (isSuperadmin(state.ctx.profile) && !state.accounts.some((account) => account.owner_id === state.ctx.profile.id)) {
+      location.replace('configuracion.html');
+      return;
+    }
     bind();
     renderUserChip();
     renderAccountSelector();
+    mountPanels({ ctx: state.ctx }).catch(() => {});
     const selected = preferredAccountId();
     await applyAccount(state.accounts.find((account) => account.id === selected) ?? null);
   } catch (error) {

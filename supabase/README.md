@@ -12,13 +12,15 @@ Solo objetos con prefijo `mt_` y funciones `mt_*`:
   automático, estado y nombre del secreto en Vault. **No guarda la clave.**
 - `mt_conversations` y `mt_messages`: espejo limpio para la vista de solo lectura.
 - `mt_objectives`, `mt_objective_assignees`, `mt_objective_events` y `mt_ideas`:
-  tablero de objetivos, asignaciones por dev, bitácora y propuestas del equipo.
+  objetivos (con enlace de repositorio opcional), asignaciones por dev, bitácora
+  y propuestas del equipo.
 - `mt_account_key(account_id)`: devuelve la clave solo a quien puede usar la cuenta.
 - `mt_set_secret(nombre, clave)`: guarda o rota una clave en Vault. Solo el
   administrador.
 - `mt_account_has_key(account_id)`: dice si una cuenta tiene clave, sin devolverla.
-- `mt_create_objective(titulo, devs, idea_id)`: solo superadmin; crea el objetivo,
-  asigna devs activos y convierte una idea si se indica.
+- `mt_create_objective(titulo, devs, idea_id, repository_url)`: solo superadmin;
+  crea el objetivo, asigna devs activos, guarda el enlace de repositorio opcional
+  y convierte una idea si se indica.
 - Políticas RLS para que cada usuario vea únicamente lo que le corresponde.
 
 ## 1. Ejecutar las migraciones
@@ -31,13 +33,15 @@ supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
 supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
+supabase/migrations/006_menutech_objective_repo.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
 un admin o monitor use una cuenta aunque quede a su nombre. La cuarta añade
 el rol `monitor` y el estado de conexión de cada perfil. La quinta añade objetivos,
 asignaciones, actividad e ideas; además deja al `monitor` sin acceso a cuentas,
-chats ni ideas.
+chats ni ideas. La sexta añade el enlace de repositorio por objetivo y permite que
+un dev lea el nombre de quien propuso una idea.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.
@@ -74,13 +78,12 @@ Roles disponibles:
 
 - `dev`: usa el chat con la cuenta que tenga asignada y ve los objetivos que tenga
   asignados. Puede proponer ideas y enviar su trabajo a revisión.
-- `monitor`: solo entra al reporte de objetivos. No ve chats, cuentas, claves ni
-  ideas.
-- `admin`: solo lectura. Ve el espejo de las cuentas de `dev` y todos los objetivos,
-  pero no puede usar cuentas ni obtener claves.
+- `monitor`: solo entra al panel de objetivos a página completa. No ve chats,
+  cuentas, claves ni ideas.
+- `admin`: solo lectura. Ve el espejo de las cuentas de `dev` y los objetivos de
+  cada dev en pestañas, pero no puede usar cuentas ni obtener claves.
 - `superadmin`: acceso total y único perfil que entra en Configuración. Crea
-  objetivos, asigna devs, aprueba o devuelve y convierte ideas. No se asigna desde
-  la interfaz.
+  objetivos, asigna devs y aprueba o devuelve. No se asigna desde la interfaz.
 
 En la lista de usuarios, el superadmin puede cambiar el rol, editar nombre, correo
 o contraseña, desconectar/reconectar y eliminar. No se puede eliminar ni
@@ -129,16 +132,18 @@ cada persona puede cambiarlo entre todos los de su GitHub.
 
 ## Objetivos e ideas
 
-- `mt_objectives` guarda el título y el estado global (`pendiente`, `en_revision`,
-  `completado`). El estado se recalcula desde las asignaciones.
+- `mt_objectives` guarda el título, el enlace de repositorio opcional y el estado
+  global (`pendiente`, `en_revision`, `completado`). El estado se recalcula desde
+  las asignaciones.
 - `mt_objective_assignees` tiene una fila por dev. El dev solo puede cambiar su
   propia fila entre `pendiente` y `en_revision`; el trigger
   `mt_guard_assignee_changes` rechaza cualquier otro cambio, incluido aprobarse.
-- `mt_objective_events` es la bitácora que alimenta la actividad del reporte.
-- `mt_ideas` recibe propuestas de cualquier perfil activo excepto `monitor`. Solo el
-  superadmin las convierte en objetivo o las descarta.
-- `mt_create_objective(titulo, devs, idea_id)` valida que quien llama sea superadmin,
-  que los devs existan y estén activos, y que la idea siga disponible.
+- `mt_objective_events` es la bitácora interna de cada cambio.
+- `mt_ideas` recibe propuestas de cualquier perfil activo excepto `monitor`. El
+  superadmin puede eliminarlas; el autor puede borrar la suya mientras siga nueva.
+- `mt_create_objective(titulo, devs, idea_id, repository_url)` valida que quien
+  llama sea superadmin, que los devs existan y estén activos, y que la idea siga
+  disponible.
 - El `monitor` solo puede leer objetivos, asignaciones, perfiles implicados y
   eventos. No tiene políticas para cuentas, conversaciones, mensajes, ideas ni
   claves.
@@ -189,7 +194,7 @@ where objective_id = 'ID_DEL_OBJETIVO' and profile_id = 'UUID_DE_OTRO_DEV';
   quede a su nombre.
 - `mt_account_has_key` solo devuelve un booleano; nunca la clave.
 - El `monitor` no tiene acceso a cuentas, conversaciones, mensajes, claves ni ideas;
-  solo a objetivos y su reporte.
+  solo al panel de objetivos.
 - Los objetivos se protegen con RLS y con triggers, no solo ocultando botones. Un
   dev no puede aprobarse ni cambiar la asignación de otra persona.
 - `base_url` solo acepta `https://app.all-hands.dev` (o con barra final). Si algún
