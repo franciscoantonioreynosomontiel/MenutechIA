@@ -224,7 +224,7 @@ Funciones clave:
 
 - `index.html` muestra un `model-viewer` en el centro, un globo de texto
   encima y el botón **Comenzar** debajo. El primer mensaje es siempre
-  `Bienvenido al departamento de sistemas.`; los siguientes salen de
+  `Bienvenidos al departamento de sistemas de Menutech.`; los siguientes salen de
   `CONFIG.welcome.messages`. El globo se puede pulsar o activar con Enter/Espacio
   para avanzar. No hay emojis.
 - Mientras carga el 3D se ve el póster 2D solo si existe: `poster_url` del modelo

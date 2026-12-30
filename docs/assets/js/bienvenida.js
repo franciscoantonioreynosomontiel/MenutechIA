@@ -9,7 +9,7 @@ import {
   stripEmoji,
 } from './core.js';
 
-const FIRST_MESSAGE = 'Bienvenido al departamento de sistemas.';
+const FIRST_MESSAGE = 'Bienvenidos al departamento de sistemas de Menutech.';
 const DEFAULT_EXTRA_MESSAGES = [
   'Soy el asistente de Menutech y puedo ayudarte a desarrollar cualquier idea.',
   'Cuéntame qué necesitas y lo revisamos juntos.',
