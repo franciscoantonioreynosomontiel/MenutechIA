@@ -46,7 +46,8 @@ docs/assets/styles.css          tema claro con naranjas (#f97316)
 docs/assets/js/core.js          Supabase, auth, RLS, Vault, OhClient, formato
 docs/assets/js/login.js         lógica del login
 docs/assets/js/bienvenida.js    mensajes, calidad del modelo y destino por rol
-docs/assets/js/model-manager.js compresión, subida y activación de modelos
+docs/assets/js/model-manager.js compresión, empaquetado, subida y borrado de modelos
+docs/assets/js/gltf-pack.js     empaqueta .gltf + .bin + texturas en un solo .glb
 docs/assets/js/chat.js          chat limpio y espejo
 docs/assets/js/panels.js        paneles de objetivos e ideas
 docs/assets/js/monitor.js       panel a página completa del monitor
@@ -57,6 +58,8 @@ docs/assets/js/vendor/supabase.js
 docs/assets/js/vendor/model-viewer.min.js
 docs/assets/js/vendor/meshopt_decoder.js
 docs/assets/js/vendor/gltf-optimizer.js
+docs/assets/js/vendor/draco/   decodificador Draco local del visor
+docs/assets/js/vendor/basis/   transcodificador KTX2/Basis local del visor
 docs/assets/models/             modelo local opcional (gitignored salvo .gitkeep)
 supabase/migrations/001_menutech_multiuser.sql
 supabase/migrations/002_menutech_account_config.sql
@@ -68,6 +71,7 @@ supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
+supabase/functions/delete-asset/index.ts
 supabase/seed.example.sql
 supabase/bootstrap.example.sql    plantilla visible (sin correo real)
 supabase/bootstrap.local.sql      local, gitignored (correo real)
@@ -192,15 +196,23 @@ Funciones clave:
   núcleos; alta en pantallas grandes con recursos suficientes; media en el resto.
   Se puede forzar con `?calidad=alta`, `?calidad=media` o `?calidad=baja`.
 - La gestión del modelo vive en Configuración, debajo de las tarjetas de usuarios.
-  El superadmin arrastra, elige archivos o elige una carpeta completa. Con `.gltf`
-  debe incluir su `.bin` y las texturas; con `.glb` no hacen falta archivos
-  aparte. La sección muestra el tipo de cada archivo y el estado de modelo, datos
-  y texturas. Se generan tres GLB autocontenidos con texturas comprimidas y
-  geometría meshopt: alta (2048 px), media (1024 px) y baja (512 px). La versión
-  baja queda pensada para equipos y móviles de gama baja.
-- Las tres versiones se suben al almacenamiento de archivos y se guardan en
+  El superadmin arrastra archivos, elige archivos o suelta una carpeta completa
+  (se recorre con `webkitGetAsEntry` y se guarda la ruta relativa de cada archivo).
+  Con `.gltf` debe incluir su `.bin`; las texturas que falten no bloquean la
+  subida: se avisan y se sustituyen por un PNG blanco. Con `.glb` no hacen falta
+  archivos aparte. La lista muestra el tipo de cada archivo, su tamaño y un botón
+  para quitarlo antes de subir.
+- Si el modelo ya viene comprimido (Draco, KTX2 o meshopt) se sube **tal cual**,
+  sin recomprimir: un solo archivo que ocupa las tres versiones. Si supera
+  150 MB tampoco se recomprime. Solo los modelos sin compresión se convierten en
+  tres GLB autocontenidos con texturas comprimidas y geometría meshopt: alta
+  (2048 px), media (1024 px) y baja (512 px). La versión baja queda pensada para
+  equipos y móviles de gama baja.
+- Las versiones se suben al almacenamiento de archivos y se guardan en
   `mt_models`. Al activar una, la anterior se desactiva. Solo el superadmin sube,
-  activa o quita modelos.
+  activa o quita modelos. **Quitar** borra la ficha y, si la Edge Function
+  `delete-asset` está desplegada, también los archivos; si no lo está, la ficha se
+  borra igual y los archivos quedan donde estén.
 - `sw.js` guarda en caché el visor, el decodificador y los modelos (incluidos los
   de Cloudinary) para no descargarlos en cada visita. La revalidación es como
   máximo una vez al día, porque las URLs de subida llevan marca de tiempo.
@@ -210,6 +222,9 @@ Funciones clave:
   Transform y meshoptimizer. Si se regenera, debe conservar las exportaciones
   `optimizeGltf` y `optimizeGlb` y usar el decodificador local
   `assets/js/vendor/meshopt_decoder.js`.
+- `docs/assets/js/vendor/model-viewer.min.js` está parcheado para cargar Draco y
+  KTX2 desde `assets/js/vendor/draco/` y `assets/js/vendor/basis/`, no desde una
+  CDN. Al actualizar el visor hay que volver a aplicar ese cambio.
 
 ## Endpoints de OpenHands
 
@@ -258,9 +273,15 @@ Funciones clave:
   interfaz. El campo de Configuración se llama **Modelo de bienvenida**.
 - Solo el superadmin sube, activa o quita modelos. `mt_models` tiene RLS: los
   perfiles activos solo leen el modelo activo; las escrituras son del superadmin.
-- Las subidas guardan tres GLB ya comprimidos (alta, media y baja), nunca el
-  archivo original. La geometría usa meshopt y las texturas se reducen a 2048,
-  1024 y 512 px. No volver a subir archivos sin comprimir a `mt_models`.
+- Las subidas nunca guardan el archivo original sin tocar: o se empaqueta en un
+  GLB autocontenido, o se generan tres GLB comprimidos (alta, media y baja) con
+  geometría meshopt y texturas de 2048, 1024 y 512 px. La única excepción son los
+  modelos que ya llegan comprimidos (Draco, KTX2, meshopt) o superan 150 MB: se
+  suben tal cual, sin recomprimir, y las tres versiones apuntan al mismo archivo.
+- Un modelo comprimido nunca debe rechazarse por su compresión. El visor local ya
+  decodifica Draco y KTX2, así que el aviso solo informa de que no se recomprime.
+- El bloque binario del `.gltf` sí es obligatorio; una textura ausente se sustituye
+  por un PNG blanco y se avisa en la interfaz.
 - Las credenciales de Cloudinary que se pueden poner en `config.js` son solo el
   nombre de la cuenta y una preset sin firma. La API key y el secreto nunca van en
   `docs/`; si se necesitan subidas firmadas, van en una Edge Function.
@@ -367,6 +388,14 @@ servidor local que simula Supabase y OpenHands:
   con `.glb`; se comprueban tres versiones de tamaño decreciente, guardado activo,
   aviso sin almacenamiento, detección de texturas faltantes, borrado y que la
   segunda carga no vuelve a descargar el modelo.
+- Modelos comprimidos y empaquetado: un `.glb` con Draco se acepta sin error, se
+  sube una sola vez y las tres versiones apuntan al mismo archivo; un `.gltf` sin
+  comprimir sigue generando tres versiones; una textura ausente avisa y no
+  bloquea; un `.bin` ausente sí bloquea con el nombre del archivo; el botón de
+  quitar de la lista elimina ese archivo; **Quitar** borra la ficha y avisa
+  distinto si la función de borrado responde. El visor carga un GLB con Draco
+  pidiendo `assets/js/vendor/draco/draco_wasm_wrapper.js` y
+  `draco_decoder.wasm` sin tocar ninguna CDN.
 
 El arnés vive en `/tmp/menutech-ui` (no se versiona). Sirve `/docs` con un
 servidor estático, inyecta un Supabase falso, intercepta Cloudinary y ejecuta
@@ -390,7 +419,9 @@ privada, el cajón móvil, la bienvenida 3D, la compresión y la caché.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
-   crear un `dev` aparece su ficha automáticamente.
+   crear un `dev` aparece su ficha automáticamente. Desplegar también
+   `delete-asset` con los secretos `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y
+   `CLOUDINARY_API_SECRET` para que **Quitar** borre los archivos del modelo.
 4. En Configuración, completar la tarjeta de cada dev: nombre de la tarjeta, cuenta
    de repositorios, clave y pulsar **Guardar clave**. La principal del superadmin ya
    existe.
