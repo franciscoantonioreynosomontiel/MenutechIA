@@ -164,6 +164,7 @@ supabase/migrations/010_menutech_poster.sql
 supabase/migrations/011_menutech_activity.sql
 supabase/migrations/012_menutech_delete_conversations.sql
 supabase/migrations/013_menutech_git_provider.sql
+supabase/migrations/014_menutech_restaurants.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
@@ -391,6 +392,7 @@ docs/
   assets/js/model-manager.js    compresión, subida y activación de modelos
   assets/js/chat.js             chat limpio y espejo
   assets/js/panels.js           paneles de objetivos e ideas
+  assets/js/restaurants.js      panel de restaurantes del chat
   assets/js/monitoreo.js        reporte de actividad (superadmin, admin y monitor)
   assets/js/configuracion.js    usuarios, fichas, cuentas y modelos
   assets/js/util.js             escapeHtml, el, toast, relativeTime, stripEmoji
@@ -414,6 +416,7 @@ supabase/
   migrations/011_menutech_activity.sql
   migrations/012_menutech_delete_conversations.sql
   migrations/013_menutech_git_provider.sql
+  migrations/014_menutech_restaurants.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql

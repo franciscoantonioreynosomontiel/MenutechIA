@@ -7,19 +7,21 @@
     <meta name="description" content="Usuarios y cuentas" />
     <meta name="theme-color" content="#faf7f2" />
     <link rel="stylesheet" href="assets/styles.css" />
-    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="assets/icon-512-symbol.png" type="image/png" />
   </head>
   <body class="page">
     <header class="page-header">
-      <a class="brand" href="chat.html">MenutechIA</a>
+      <a class="brand" href="chat.html" aria-label="Menutech">
+        <img class="brand-logo" src="assets/menutech.png" alt="Menutech" />
+      </a>
       <nav class="page-nav">
         <a href="chat.html">Chat</a>
         <a href="monitoreo.html">Monitoreo</a>
         <a class="active" href="configuracion.html">Configuración</a>
         <span class="user-chip">
-          <span class="user-email" id="nav-email"></span>
+          <span class="user-email" id="nav-user"></span>
         </span>
-        <button class="btn btn-ghost btn-sm" id="logout" type="button">Salir</button>
+        <button class="btn btn-ghost btn-sm" id="logout" type="button">Cerrar Sesión</button>
       </nav>
     </header>
 

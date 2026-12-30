@@ -57,6 +57,7 @@ docs/assets/js/model-manager.js compresión, empaquetado, subida y borrado de mo
 docs/assets/js/gltf-pack.js     empaqueta .gltf + .bin + texturas en un solo .glb
 docs/assets/js/chat.js          chat limpio y espejo
 docs/assets/js/panels.js        paneles de objetivos e ideas
+docs/assets/js/restaurants.js   panel de restaurantes del chat
 docs/assets/js/monitoreo.js     página de reporte de actividad (superadmin, admin y monitor)
 docs/assets/js/configuracion.js usuarios, fichas, cuentas y modelos
 docs/assets/js/util.js          escapeHtml, el, toast, relativeTime, stripEmoji
@@ -81,6 +82,7 @@ supabase/migrations/010_menutech_poster.sql
 supabase/migrations/011_menutech_activity.sql
 supabase/migrations/012_menutech_delete_conversations.sql
 supabase/migrations/013_menutech_git_provider.sql
+supabase/migrations/014_menutech_restaurants.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/functions/delete-asset/index.ts
@@ -94,8 +96,9 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
 
 ## Modelo de datos
 
-- `mt_profiles(id, email, display_name, role, is_active)`; `id` referencia
-  `auth.users`. `role` es interno (`superadmin`, `admin`, `dev`, `monitor`).
+- `mt_profiles(id, email, display_name, role, is_active, can_restaurants)`;
+  `id` referencia `auth.users`. `role` es interno (`superadmin`, `admin`, `dev`,
+  `monitor`). `can_restaurants` habilita el panel de restaurantes del chat.
 - `mt_openhands_accounts(id, label, slug, owner_id, base_url, vault_secret_name,
   github_login, default_repository, git_provider_id, auto_main, is_active)`.
   `git_provider_id` fija cuál conexión de repositorios usa la cuenta cuando hay
@@ -116,6 +119,10 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
   `salida`. Alimenta el reporte con los inicios y cierres de sesión.
 - `mt_ideas(id, author_id, body, status, objective_id, created_at, updated_at)`;
   `status` es `nueva`, `objetivo` o `descartada`.
+- `mt_restaurants(id, name, host, host_name, link, website, notes,
+  vault_secret_name, created_by, created_at, updated_at)`; `host` es `github`,
+  `cpanel` u `otro`. El usuario y la contraseña del host viven en Vault y los
+  devuelve `mt_restaurants_list` solo a quien tiene acceso.
 - `mt_models(id, name, gltf_high_url, gltf_medium_url, gltf_low_url, poster_url,
   size_high, size_medium, size_low, is_active, created_by, created_at)`; guarda
   las tres versiones ya comprimidas. Solo puede haber un `is_active`.
@@ -141,6 +148,9 @@ Funciones clave:
   marca como objetivo.
 - `mt_activate_model(id)`: solo superadmin; desactiva el anterior y activa el
   indicado. No devuelve las URLs.
+- `mt_can_use_restaurants()`: superadmin activo o perfil activo con
+  `can_restaurants`. `mt_restaurants_list()` y `mt_restaurants_save(items, ids)`
+  leen y guardan el panel completo; las credenciales pasan por Vault.
 - `mt_diagnose()`: devuelve `role`, `active`, `email`, `accounts` y `keys` de la
   sesión actual. Prueba crear una tarjeta y guardar una clave en subtransacciones
   que siempre se deshacen; fuera del superadmin devuelve `skip`. Configuración lo
@@ -219,6 +229,13 @@ Funciones clave:
     hora. No hay contadores ni tarjetas por dev; si alguien no tiene actividad, no
     aparece su cuadro. El filtro **Todos** o un dev solo filtra la actividad. Admin
     y monitor no ven acciones de aprobación; admin sí ve las ideas.
+14. El superadmin activa **Restaurantes** en la tarjeta de cualquier perfil.
+    Entonces ese perfil ve una pestaña flotante abajo a la derecha del chat; el
+    panel se despliega hacia arriba y solo lo usa quien tiene el switch o el
+    superadmin. La tabla se escribe directamente: al llenar la última fila
+    aparece otra vacía. **Guardar** envía todas las filas en una sola operación
+    y salta mientras haya cambios pendientes. Las credenciales de un host
+    `otro` se guardan en Vault.
 
 ## Bienvenida y modelo 3D
 
@@ -305,14 +322,17 @@ Funciones clave:
 - Los textos fijos de la interfaz no muestran marcas ni nombres de productos: nada
   de OpenHands, GitHub ni Supabase en títulos, etiquetas, ayudas, errores o enlaces.
   Los identificadores internos del código y la base sí pueden conservarlos. Usar
-  `cleanBrandText()` para etiquetas, títulos y errores de interfaz.
+  `cleanBrandText()` para etiquetas, títulos y errores de interfaz. La única
+  excepción es el selector de host del panel Restaurantes, que muestra GitHub,
+  cPanel y Otro porque son los valores que eligió la persona que administra.
 - Los mensajes generados por el asistente sí pueden nombrar servicios concretos
   cuando el cambio lo requiera (por ejemplo, Supabase, Cloudinary o GitHub). El
   único saneado de esos mensajes es cambiar el nombre de la plataforma del
   asistente por “el asistente” con `cleanAssistantText()`.
 - El chat no tiene bienvenida, sugerencias, botones rápidos, atajos visibles ni
   avisos de “sin cuenta”, “sin clave”, “sin repositorio” o “abre Configuración”.
-  Solo el selector de cuenta/repositorio y el compositor. Si falta algo, se
+  Solo el selector de cuenta/repositorio, el compositor y la pestaña de
+  Restaurantes cuando está habilitada. Si falta algo, se
   deshabilita el envío sin mostrar un aviso.
 - No mostrar roles, slugs, IDs internos, rutas absolutas ni terminal en la
   interfaz. La única excepción es el selector de rol de Configuración, visible solo
@@ -355,7 +375,14 @@ Funciones clave:
   cachear HTML, respuestas de Auth ni datos de objetivos.
 - `monitor` no entra al chat ni ve cuentas, claves o ideas. Entra por el login, ve
   la bienvenida y **Comenzar** lo lleva a `monitoreo.html`. Si se abre `chat.html`,
-  el chat lo redirige a `monitoreo.html`.
+  el chat lo redirige a `monitoreo.html`. La excepción es que el superadmin le
+  active **Restaurantes**: entonces el chat lo deja entrar solo para ese panel,
+  sin objetivos ni ideas.
+- El panel Restaurantes solo lo ven el superadmin y los perfiles activos con
+  `can_restaurants`. Admin y monitor no lo ven por su rol; necesitan el switch de
+  su tarjeta. La autorización real está en `mt_can_use_restaurants()` y en las
+  funciones `mt_restaurants_*`, no en ocultar la pestaña. Las credenciales del
+  host no se guardan en la tabla: van a Vault.
 - Solo el superadmin crea objetivos en Configuración, los asigna y aprueba o
   devuelve en `monitoreo.html`. Un dev solo puede cambiar el estado de su propia
   asignación entre `pendiente` y `en_revision`; nunca puede aprobarse.
@@ -529,8 +556,8 @@ desbordamiento y las rutas nuevas.
    `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql`,
    `007_menutech_models.sql`, `008_menutech_diagnose.sql`,
    `009_menutech_public_model.sql`, `010_menutech_poster.sql`,
-   `011_menutech_activity.sql`, `012_menutech_delete_conversations.sql` y
-   `013_menutech_git_provider.sql`.
+   `011_menutech_activity.sql`, `012_menutech_delete_conversations.sql`,
+   `013_menutech_git_provider.sql` y `014_menutech_restaurants.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
