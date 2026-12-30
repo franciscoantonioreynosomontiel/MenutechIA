@@ -39,6 +39,7 @@ supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
 supabase/migrations/007_menutech_models.sql
+supabase/migrations/008_menutech_diagnose.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
@@ -47,7 +48,9 @@ el rol `monitor` y el estado de conexión de cada perfil. La quinta añade objet
 asignaciones, actividad e ideas; además deja al `monitor` sin acceso a cuentas,
 chats ni ideas. La sexta añade el enlace de repositorio por objetivo y permite que
 un dev lea el nombre de quien propuso una idea. La séptima añade `mt_models` y
-`mt_activate_model` para el modelo 3D de la bienvenida.
+`mt_activate_model` para el modelo 3D de la bienvenida. La octava añade
+`mt_diagnose`, que dice si la sesión puede crear tarjetas y guardar claves sin
+dejar nada escrito.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.
@@ -192,6 +195,75 @@ where objective_id = 'ID_DEL_OBJETIVO' and profile_id = auth.uid();
 update public.mt_objective_assignees set status = 'completado'
 where objective_id = 'ID_DEL_OBJETIVO' and profile_id = 'UUID_DE_OTRO_DEV';
 ```
+
+### Si Configuración rechaza una acción
+
+Ejecuta el bloque completo en **SQL Editor**, cambiando el correo. Simula la
+sesión de esa persona y prueba lo mismo que hace la interfaz; termina con
+`rollback`, así que no guarda nada:
+
+```sql
+begin;
+
+select set_config(
+  'request.jwt.claims',
+  json_build_object('sub', p.id, 'role', 'authenticated', 'email', p.email)::text,
+  true
+)
+from public.mt_profiles p
+where lower(p.email) = lower('CORREO');
+
+set local role authenticated;
+
+-- 1. Perfil
+select public.mt_current_role() as rol,
+       public.mt_is_active() as activo,
+       public.mt_is_superadmin() as superadmin;
+
+-- 2. Crear una tarjeta
+insert into public.mt_openhands_accounts (label, slug, owner_id, vault_secret_name)
+select 'Diagnóstico', 'diagnostico', p.id, 'menutech-diagnostico'
+from public.mt_profiles p
+where lower(p.email) = lower('CORREO')
+returning id;
+
+-- 3. Guardar su clave
+select public.mt_set_secret('menutech-diagnostico', 'clave-de-prueba');
+
+-- 4. Editar la tarjeta
+update public.mt_openhands_accounts
+set github_login = 'diagnostico'
+where slug = 'diagnostico';
+
+rollback;
+```
+
+El primer paso que falle es el que hay que corregir: si se detiene en el 1, el
+perfil no es superadmin o está desconectado; si se detiene en el 2, esa sesión no
+puede escribir cuentas; si se detiene en el 3, el almacén de claves rechaza la
+escritura.
+
+Si el paso 1 sale vacío o el correo no coincide con el de acceso, revisa que
+`auth.users` y `mt_profiles` apunten al mismo `id`:
+
+```sql
+select u.id, u.email as correo_de_acceso, p.email as correo_del_perfil,
+       p.role, p.is_active
+from auth.users u
+left join public.mt_profiles p on p.id = u.id
+order by u.created_at;
+```
+
+Para devolver el acceso total a un correo ya existente:
+
+```sql
+update public.mt_profiles
+set role = 'superadmin', is_active = true
+where lower(email) = lower('CORREO');
+```
+
+La función `mt_diagnose` hace estas mismas pruebas dentro de la base y es la que
+usa Configuración para explicar el motivo cuando una escritura se rechaza.
 
 ## Seguridad
 
