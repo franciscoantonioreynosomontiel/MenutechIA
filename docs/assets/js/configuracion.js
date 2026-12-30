@@ -62,6 +62,7 @@ const objectiveDevs = new Set();
 let secrets = new Map();
 let keyStatus = new Map();
 const reposByAccount = new Map();
+const providersByAccount = new Map();
 const keyEdit = new Set();
 const cardErrors = new Map();
 
@@ -383,6 +384,24 @@ function repoOptions(account) {
   ].join('');
 }
 
+function providerOptions(account) {
+  const providers = providersByAccount.get(account.id) ?? [];
+  const selected = account.git_provider_id == null ? '' : String(account.git_provider_id);
+  const options = ['<option value="">Automática</option>'];
+  for (const provider of providers) {
+    const state = provider.needs_reconnect
+      ? ' (necesita reconectar)'
+      : provider.connected === false
+        ? ' (sin conectar)'
+        : '';
+    const label = `${provider.title || provider.provider_type}${state}`;
+    options.push(
+      `<option value="${escapeHtml(provider.id)}" ${String(provider.id) === selected ? 'selected' : ''}>${escapeHtml(label)}</option>`,
+    );
+  }
+  return options.join('');
+}
+
 function keyBlock(account, hasKey, editingKey) {
   const id = escapeHtml(account.id);
   if (hasKey && !editingKey) {
@@ -414,11 +433,16 @@ function repoBlock(account, hasKey) {
       <span>Repositorio por defecto</span>
       <select data-action="repo" data-id="${id}">${repoOptions(account)}</select>
     </label>
+    <label class="field">
+      <span>Conexión de repositorios</span>
+      <select data-action="provider" data-id="${id}">${providerOptions(account)}</select>
+    </label>
     <div class="row">
       <button class="btn btn-sm" type="button" data-action="repos" data-id="${id}">Cargar repositorios</button>
+      <button class="btn btn-sm" type="button" data-action="providers" data-id="${id}">Cargar conexiones</button>
       <button class="btn btn-sm btn-ghost" type="button" data-action="test-git" data-id="${id}">Probar conexión</button>
     </div>
-    <p class="hint">La conexión de repositorios debe permitir escritura para publicar cambios.</p>`;
+    <p class="hint">Si hay varias conexiones, elige la que tenga permiso de escritura. La automática puede usar otra.</p>`;
 }
 
 function missingAccountBlock(profile) {
@@ -905,6 +929,8 @@ async function handleAccountAction(event) {
   if (!account) return;
   if (button.dataset.action === 'repos') {
     await loadReposForAccount(account);
+  } else if (button.dataset.action === 'providers') {
+    await loadProvidersForAccount(account);
   } else if (button.dataset.action === 'test-git') {
     await testGitConnection(account, button);
   } else if (button.dataset.action === 'change-key') {
@@ -917,6 +943,31 @@ async function handleAccountAction(event) {
   } else if (button.dataset.action === 'save-key') {
     const input = button.closest('.user-card')?.querySelector('input[data-action="key"]');
     if (input) await saveAccountKey(account, input, button);
+  }
+}
+
+async function loadProvidersForAccount(account) {
+  if (!keyStatus.get(account.id)) {
+    toast('Guarda primero la clave de esta cuenta.', { type: 'error' });
+    return;
+  }
+  try {
+    const client = new OhClient(account, createKeyLoader(account));
+    const data = await client.gitProviders();
+    const items = Array.isArray(data) ? data : data?.items ?? [];
+    providersByAccount.set(account.id, items);
+    if (account.git_provider_id != null && !items.some((item) => item.id === account.git_provider_id)) {
+      account.git_provider_id = null;
+      dbUpdateAccount(account.id, { git_provider_id: null }).catch(() => {});
+    }
+    renderCards();
+    toast(
+      items.length ? 'Conexiones cargadas.' : 'Esta cuenta no tiene conexiones de repositorios.',
+      { type: items.length ? 'success' : 'error' },
+    );
+  } catch (error) {
+    const message = await reportWriteError(error, 'No se pudieron cargar las conexiones.');
+    if (message) toast(message, { type: 'error' });
   }
 }
 
@@ -938,7 +989,14 @@ async function testGitConnection(account, button) {
       client.gitRepositories().catch(() => null),
     ]);
     const providerList = Array.isArray(providers) ? providers : providers?.items ?? [];
-    const provider = providerList.find((item) => item.provider_type === 'github');
+    providersByAccount.set(account.id, providerList);
+    const selectedId = account.git_provider_id == null ? null : Number(account.git_provider_id);
+    const provider = selectedId
+      ? providerList.find((item) => item.id === selectedId)
+      : providerList.find((item) => item.provider_type === 'github');
+    if (selectedId && !provider) {
+      throw new Error('La conexión elegida ya no existe. Carga las conexiones y elige otra.');
+    }
     if (provider && !provider.connected) {
       throw new Error('La cuenta no tiene una conexión de repositorios activa. Vuelve a conectarla.');
     }
@@ -1090,6 +1148,26 @@ async function handleAutoChange(event) {
   }
 }
 
+async function handleProviderChange(event) {
+  const select = event.target.closest('select[data-action="provider"]');
+  if (!select) return;
+  const account = accounts.find((item) => item.id === select.dataset.id);
+  if (!account) return;
+  const value = select.value ? Number(select.value) : null;
+  select.disabled = true;
+  try {
+    const updated = await dbUpdateAccount(account.id, { git_provider_id: value });
+    Object.assign(account, updated);
+    account.git_provider_id = value;
+    toast(value ? 'Conexión de repositorios guardada.' : 'Usará la conexión automática.', { type: 'success' });
+  } catch (error) {
+    select.disabled = false;
+    select.value = account.git_provider_id == null ? '' : String(account.git_provider_id);
+    const message = await reportWriteError(error, 'No se pudo guardar la conexión.');
+    if (message) toast(message, { type: 'error' });
+  }
+}
+
 function handleAccountChange(event) {
   if (event.target.closest('input[data-action="label"]')) {
     handleLabelChange(event);
@@ -1097,6 +1175,8 @@ function handleAccountChange(event) {
     handleGithubChange(event);
   } else if (event.target.closest('select[data-action="repo"]')) {
     handleRepoChange(event);
+  } else if (event.target.closest('select[data-action="provider"]')) {
+    handleProviderChange(event);
   } else if (event.target.closest('input[data-action="auto"]')) {
     handleAutoChange(event);
   }
