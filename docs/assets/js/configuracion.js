@@ -930,8 +930,10 @@ async function testGitConnection(account, button) {
   button.textContent = 'Comprobando…';
   try {
     const client = new OhClient(account, createKeyLoader(account));
+    const providersRequest =
+      typeof client.gitProviders === 'function' ? client.gitProviders().catch(() => null) : Promise.resolve(null);
     const [providers, info, repos] = await Promise.all([
-      client.gitProviders().catch(() => null),
+      providersRequest,
       client.gitInfo().catch(() => null),
       client.gitRepositories().catch(() => null),
     ]);
@@ -943,7 +945,7 @@ async function testGitConnection(account, button) {
     if (provider?.needs_reconnect) {
       throw new Error('La conexión de repositorios necesita reconectarse antes de publicar cambios.');
     }
-    if (provider) {
+    if (provider && typeof client.checkGitProvider === 'function') {
       const check = await client.checkGitProvider(provider.id).catch(() => null);
       if (check && (check.status === 'invalid' || check.needs_reconnect)) {
         throw new Error('La conexión de repositorios necesita reconectarse antes de publicar cambios.');

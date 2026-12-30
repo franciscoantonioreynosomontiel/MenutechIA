@@ -212,7 +212,7 @@ function renderRepoSelector() {
 }
 
 async function loadGitProviders(client, account, { force = false } = {}) {
-  if (!client || !account) return [];
+  if (!client || !account || typeof client.gitProviders !== 'function') return [];
   if (!force && state.providersByAccount.has(account.id)) {
     return state.providersByAccount.get(account.id);
   }
