@@ -8,6 +8,7 @@ import {
   dbCreateUser,
   dbDeleteAccount,
   dbDeleteUser,
+  dbDiagnose,
   dbIsSuperadmin,
   dbSetSecret,
   dbSetUserActive,
@@ -19,7 +20,6 @@ import {
   friendlyError,
   getAuthContext,
   isSuperadmin,
-  loadAccountSecrets,
   loadAccounts,
   loadProfiles,
   signOut,
@@ -58,14 +58,16 @@ function setError(node, message = '') {
 
 const PERMISSION_ERROR = /row-level security|permission denied/i;
 
-function accessNotice() {
-  const email = ctx?.profile?.email ?? '';
+function accessNotice(
+  reason = 'La base de datos no reconoce esta sesión con acceso total, así que no puede crear ni editar tarjetas. Vuelve a entrar y, si el aviso sigue apareciendo, tu perfil necesita revisarse.',
+  email = ctx?.profile?.email ?? '',
+) {
   document.body.innerHTML = `
     <div class="page-center">
       <div class="card fatal-card">
         <div class="auth-brand">MenutechIA</div>
         <h1>Tu sesión no tiene acceso total</h1>
-        <p class="muted">La base de datos no reconoce esta sesión con acceso total, así que no puede crear ni editar tarjetas. Vuelve a entrar y, si el aviso sigue apareciendo, tu perfil necesita revisarse.</p>
+        <p class="muted">${escapeHtml(reason)}</p>
         ${email ? `<p class="muted">${escapeHtml(email)}</p>` : ''}
         <button class="btn btn-primary" type="button" id="access-relogin">Volver a entrar</button>
       </div>
@@ -86,9 +88,49 @@ async function verifyServerAccess() {
   }
 }
 
+async function diagnosePermission() {
+  let result = null;
+  try {
+    result = await dbDiagnose();
+  } catch {
+    return null;
+  }
+  if (!result) return null;
+  console.error('[menutech] diagnóstico de permisos:', result);
+  const email = result.email || (ctx?.profile?.email ?? '');
+  if (result.role !== 'superadmin') {
+    return {
+      page: true,
+      email,
+      reason: 'Esta sesión no tiene el perfil de acceso total en la base de datos, así que no puede crear ni editar tarjetas. Vuelve a entrar y, si sigue igual, revisa el perfil de este correo.',
+    };
+  }
+  if (!result.active) {
+    return {
+      page: true,
+      email,
+      reason: 'Este perfil está desconectado en la base de datos, así que no puede crear ni editar tarjetas. Vuelve a conectarlo.',
+    };
+  }
+  if (result.accounts !== 'ok') {
+    return { message: 'La base no permite crear ni editar tarjetas con esta sesión.' };
+  }
+  if (result.keys !== 'ok') {
+    return { message: 'La base no permite guardar claves con esta sesión.' };
+  }
+  return { message: 'La base rechazó la operación. Vuelve a intentarlo.' };
+}
+
 // Devuelve null cuando ya reemplazó la página con el aviso de acceso.
 async function reportWriteError(error, fallback) {
-  if (PERMISSION_ERROR.test(String(error?.message ?? '')) && !(await verifyServerAccess())) {
+  if (!PERMISSION_ERROR.test(String(error?.message ?? ''))) return friendlyError(error, fallback);
+  const help = await diagnosePermission();
+  if (help?.page) {
+    accessNotice(help.reason, help.email);
+    return null;
+  }
+  if (help?.message) return help.message;
+  if (!(await verifyServerAccess())) {
     accessNotice();
     return null;
   }
@@ -452,14 +494,16 @@ function renderCards() {
   for (const profile of list) nodes.userGrid.append(userCard(profile));
 }
 
-async function refresh() {
-  profiles = await loadProfiles();
-  accounts = await loadAccounts();
-  await ensureMainCard();
-  const failed = await ensureDevCards();
-  if (failed.length) toast(`No se pudo crear la tarjeta de ${failed.join(', ')}.`, { type: 'error' });
-  accounts = await loadAccounts();
-  secrets = await loadAccountSecrets();
+async function refresh({ createMissing = false } = {}) {
+  const [nextProfiles, nextAccounts] = await Promise.all([loadProfiles(), loadAccounts()]);
+  profiles = nextProfiles;
+  accounts = nextAccounts;
+  if (createMissing) {
+    await ensureMainCard();
+    const failed = await ensureDevCards();
+    if (failed.length) toast(`No se pudo crear la tarjeta de ${failed.join(', ')}.`, { type: 'error' });
+  }
+  secrets = new Map(accounts.map((account) => [account.id, account.vault_secret_name]));
   const entries = await Promise.all(
     accounts.map(async (account) => {
       try {
@@ -492,7 +536,7 @@ async function handleCreateUser(event) {
     nodes.userForm.reset();
     nodes.userRole.value = 'dev';
     toast('Usuario creado.', { type: 'success' });
-    await refresh();
+    await refresh({ createMissing: true });
   } catch (error) {
     const message = await reportWriteError(error, 'No se pudo crear el usuario.');
     if (message) setError(nodes.userError, message);
@@ -520,7 +564,7 @@ async function handleRoleChange(event) {
   try {
     await dbUpdateProfile(profile.id, { role });
     toast('Rol actualizado.', { type: 'success' });
-    await refresh();
+    await refresh({ createMissing: true });
   } catch (error) {
     select.disabled = false;
     select.value = profile.role;
@@ -578,9 +622,13 @@ async function createCard(profile, button) {
   button.textContent = 'Creando…';
   try {
     const created = await createCardFor(profile);
-    if (created) accounts.push(created);
+    if (created) {
+      accounts.push(created);
+      secrets.set(created.id, created.vault_secret_name);
+      keyStatus.set(created.id, false);
+    }
     cardErrors.delete(profile.id);
-    await refresh();
+    renderCards();
     toast('Tarjeta creada.', { type: 'success' });
   } catch (error) {
     const message = await reportWriteError(error, 'No se pudo crear la tarjeta.');
@@ -680,7 +728,8 @@ async function saveAccountKey(account, input, button) {
     await dbSetSecret(secretName, value);
     keyEdit.delete(account.id);
     input.value = '';
-    await refresh();
+    keyStatus.set(account.id, true);
+    renderCards();
     toast('Clave guardada.', { type: 'success' });
   } catch (error) {
     input.disabled = false;
@@ -755,9 +804,9 @@ async function handleLabelChange(event) {
   if (value === account.label) return;
   input.disabled = true;
   try {
-    await dbUpdateAccount(account.id, { label: value });
+    const updated = await dbUpdateAccount(account.id, { label: value });
+    Object.assign(account, updated);
     toast('Tarjeta actualizada.', { type: 'success' });
-    await refresh();
   } catch (error) {
     input.disabled = false;
     input.value = account.label ?? '';
@@ -775,9 +824,9 @@ async function handleGithubChange(event) {
   if (value === (account.github_login ?? null)) return;
   input.disabled = true;
   try {
-    await dbUpdateAccount(account.id, { github_login: value });
+    const updated = await dbUpdateAccount(account.id, { github_login: value });
+    Object.assign(account, updated);
     toast('Cuenta de repositorios guardada.', { type: 'success' });
-    await refresh();
   } catch (error) {
     input.disabled = false;
     input.value = account.github_login ?? '';
@@ -795,9 +844,9 @@ async function handleRepoChange(event) {
   if (value === account.default_repository) return;
   select.disabled = true;
   try {
-    await dbUpdateAccount(account.id, { default_repository: value });
+    const updated = await dbUpdateAccount(account.id, { default_repository: value });
+    Object.assign(account, updated);
     toast(value ? 'Repositorio guardado.' : 'Repositorio por defecto quitado.', { type: 'success' });
-    await refresh();
   } catch (error) {
     select.disabled = false;
     select.value = account.default_repository ?? '';
@@ -814,9 +863,9 @@ async function handleAutoChange(event) {
   const next = input.checked;
   input.disabled = true;
   try {
-    await dbUpdateAccount(account.id, { auto_main: next });
+    const updated = await dbUpdateAccount(account.id, { auto_main: next });
+    Object.assign(account, updated);
     toast(next ? 'Publicará directo en la rama principal.' : 'Publicará con una propuesta de cambios.', { type: 'success' });
-    await refresh();
   } catch (error) {
     input.checked = !next;
     const message = await reportWriteError(error, 'No se pudo cambiar la publicación.');
@@ -856,7 +905,7 @@ function bind() {
   nodes.usersRefresh.addEventListener('click', async () => {
     nodes.usersRefresh.disabled = true;
     try {
-      await refresh();
+      await refresh({ createMissing: true });
       toast('Datos actualizados.', { type: 'success' });
     } catch (error) {
       const message = await reportWriteError(error, 'No se pudo actualizar.');
@@ -902,7 +951,7 @@ async function boot() {
       return;
     }
     bind();
-    await refresh();
+    await refresh({ createMissing: true });
     mountModelManager({
       root: document.getElementById('model-manager'),
       refreshButton: nodes.modelRefresh,
