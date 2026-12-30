@@ -199,8 +199,16 @@ Funciones clave:
   botón sigue funcionando. El modelo se busca en este orden: direcciones de
   `CONFIG.welcome`, modelo activo de `mt_models` y `assets/models/asistente.glb`.
 - La calidad se elige por equipo: baja en móvil, red lenta, poca memoria o pocos
-  núcleos; alta en pantallas grandes con recursos suficientes; media en el resto.
-  Se puede forzar con `?calidad=alta`, `?calidad=media` o `?calidad=baja`.
+  núcleos; alta solo en pantallas de 1440 px o más con memoria y núcleos
+  suficientes; media en el resto. Se puede forzar con `?calidad=alta`,
+  `?calidad=media` o `?calidad=baja`. El visor ajusta `render-scale` (1, 0.9 o
+  0.7), sombra y exposición según la calidad.
+- El `model-viewer` ocupa el avatar con `position: absolute; inset: 0`. Sin eso,
+  el contenedor con `min-height` deja altura cero y el modelo activo nunca se
+  muestra aunque la fila exista.
+- El modelo solo se gira: `camera-controls` con `disable-zoom`, `disable-pan` y
+  `disable-tap`. La rueda y el pellizco no acercan, el clic no mueve y el arrastre
+  sí rota.
 - La gestión del modelo vive en Configuración, debajo de las tarjetas de usuarios.
   El superadmin arrastra archivos, elige archivos o suelta una carpeta completa
   (se recorre con `webkitGetAsEntry` y se guarda la ruta relativa de cada archivo).

@@ -82,8 +82,11 @@ encima y el botón **Comenzar**. El primer mensaje siempre es
 - El modelo se toma de `welcome.modelHighUrl`/`modelMediumUrl`/`modelLowUrl`, del
   modelo activo en `mt_models` o de `docs/assets/models/asistente.glb`.
 - La calidad se ajusta al equipo. En móvil, red lenta, poca memoria o pocos núcleos
-  usa la versión baja; en un equipo amplio, la alta; en el resto, la media. También
-  se puede forzar con `?calidad=alta`, `?calidad=media` o `?calidad=baja`.
+  usa la versión baja y baja el `render-scale`; en un equipo amplio, la alta; en el
+  resto, la media. También se puede forzar con `?calidad=alta`, `?calidad=media` o
+  `?calidad=baja`.
+- El personaje solo se gira: el arrastre rota, pero la rueda y el pellizco no
+  acercan, y el clic no mueve la cámara.
 - `docs/sw.js` guarda en caché el visor, el decodificador y los modelos para que la
   segunda visita no vuelva a descargarlos. La revalidación es como máximo diaria.
 

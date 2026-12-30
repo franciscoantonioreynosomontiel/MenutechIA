@@ -17,7 +17,7 @@ const DEFAULT_EXTRA_MESSAGES = [
   'Cuéntame qué necesitas y lo revisamos juntos.',
   'Cuando quieras, pulsa Comenzar.',
 ];
-const MODEL_CACHE_KEY = 'menutech.modelo.bienvenida.v1';
+const MODEL_CACHE_KEY = 'menutech.modelo.bienvenida.v2';
 const MODEL_CACHE_TTL = 30 * 60 * 1000;
 const DEFAULT_MODELS = ['assets/models/asistente.glb', 'assets/models/asistente.gltf'];
 
@@ -154,11 +154,11 @@ function pickQuality() {
   const slowNetwork = connection.saveData || ['slow-2g', '2g', '3g'].includes(connection.effectiveType);
   const smallScreen = window.matchMedia?.('(max-width: 560px)')?.matches;
 
-  if (slowNetwork || smallScreen || (memory && memory <= 2) || (cores && cores <= 2)) return 'low';
+  if (slowNetwork || smallScreen || (memory && memory <= 2) || (cores && cores <= 4)) return 'low';
   if (
-    (memory >= 8 || !memory) &&
-    (cores >= 8 || !cores) &&
-    window.innerWidth >= 1200 &&
+    memory >= 8 &&
+    cores >= 8 &&
+    window.innerWidth >= 1440 &&
     (!connection.effectiveType || connection.effectiveType === '4g')
   ) {
     return 'high';
@@ -232,7 +232,7 @@ async function initModel() {
     loadActiveModel()
       .then((row) => ({ row }))
       .catch(() => ({ error: true })),
-    new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), 4000)),
+    new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), 8000)),
   ]);
   if (!result.timeout && !result.error) {
     model = result.row;
@@ -240,11 +240,16 @@ async function initModel() {
     else clearModelCache();
   }
 
-  if (quality === 'low') {
-    nodes.model.setAttribute('shadow-intensity', '0');
-    nodes.model.setAttribute('exposure', '1.05');
-  } else if (quality === 'high') {
-    nodes.model.setAttribute('shadow-intensity', '0.8');
+  const settings = {
+    high: { renderScale: 1, shadow: 0.7, exposure: 1.03 },
+    medium: { renderScale: 0.9, shadow: 0.45, exposure: 1.05 },
+    low: { renderScale: 0.7, shadow: 0, exposure: 1.08 },
+  }[quality];
+  nodes.model.setAttribute('render-scale', String(settings.renderScale));
+  nodes.model.setAttribute('shadow-intensity', String(settings.shadow));
+  nodes.model.setAttribute('exposure', String(settings.exposure));
+  for (const attribute of ['disable-zoom', 'disable-pan', 'disable-tap']) {
+    nodes.model.setAttribute(attribute, '');
   }
 
   const poster = CONFIG.welcome?.posterUrl || model?.poster_url;
@@ -270,7 +275,7 @@ async function initModel() {
 
     const timer = setTimeout(() => {
       if (current === token) tryNext();
-    }, 20000);
+    }, 30000);
 
     const onLoad = () => {
       if (current !== token) return;
