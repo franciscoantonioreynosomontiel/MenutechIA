@@ -28,7 +28,7 @@ window.MENUTECH_CONFIG = {
   // sin formato y escribir en la carpeta indicada.
   cloudinary: {
     cloudName: 'dp776nphp',
-    uploadPreset: '',
+    uploadPreset: 'vit0x7dr',
     folder: 'menutech/modelos',
   },
 };
