@@ -10,7 +10,7 @@ asistente y lleva a cada rol a su interfaz.
 
 | Página | Para qué sirve |
 |---|---|
-| `docs/index.html` | Raíz: bienvenida con modelo 3D, póster 2D, mensajes y botón **Comenzar**. Es lo primero que se abre en menutech.org. |
+| `docs/index.html` | Raíz: bienvenida con modelo 3D, póster 2D opcional, mensajes y botón **Comenzar**. Es lo primero que se abre en menutech.org. |
 | `docs/login.html` | Entrar con correo y contraseña. Se abre al pulsar **Comenzar** sin sesión. |
 | `docs/bienvenida.html` | Redirección a `index.html` para enlaces antiguos. |
 | `docs/chat.html` | Chat con los paneles flotantes de **Objetivos** (izquierda) e **Ideas** (derecha). |
@@ -49,7 +49,7 @@ Navegador (HTML/CSS/JS)
    ├─ lee perfiles/cuentas con RLS
    ├─ pide la clave de su cuenta a una función SQL (Vault)
    ├─ carga el modelo 3D activo y elige la calidad del equipo
-   ├─ muestra un póster 2D mientras carga el modelo
+   ├─ muestra el póster 2D elegido, si existe, mientras carga el modelo
    └─ llama a OpenHands directamente con esa clave
         │
 Supabase
@@ -92,10 +92,12 @@ y el botón **Comenzar**. El primer mensaje siempre es
   resto, la media. También se puede forzar con `?calidad=alta`, `?calidad=media` o
   `?calidad=baja`.
 - En equipos muy limitados (poca memoria o dos núcleos) no se carga el 3D solo: se
-  muestra el póster y un botón **Ver en 3D** para que la página no se bloquee.
-- El póster 2D es `docs/assets/personaje.svg` por defecto. En Configuración se puede
-  reemplazar por una imagen del mismo personaje; se muestra mientras carga el GLB.
-- El personaje solo se gira: el arrastre rota, pero la rueda y el pellizco no
+  muestra el póster si existe y un botón **Ver en 3D** para que la página no se
+  bloquee.
+- El póster 2D es opcional. Solo se muestra si el superadmin sube una imagen en
+  Configuración o si el modelo activo tiene `poster_url`; si no hay póster, no se
+  muestra ningún personaje por defecto.
+- El modelo solo se gira: el arrastre rota, pero la rueda y el pellizco no
   acercan, y el clic no mueve la cámara.
 - `docs/sw.js` guarda en caché el visor, el decodificador, los modelos y el póster
   para que la segunda visita no vuelva a descargarlos. La revalidación es como
@@ -375,7 +377,7 @@ docs/
   configuracion.html            administración, objetivos y modelo de bienvenida
   sw.js                         caché del visor y los modelos
   assets/styles.css             tema claro con naranja
-  assets/personaje.svg          póster 2D por defecto de la bienvenida
+  assets/personaje.svg          recurso de ejemplo; no se muestra por defecto
   assets/js/core.js             Supabase, auth, RLS, Vault, cliente OpenHands, formato
   assets/js/login.js            página de acceso
   assets/js/bienvenida.js       mensajes, calidad y destino por rol
