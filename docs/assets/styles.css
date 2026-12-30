@@ -338,14 +338,14 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 }
 #user-hint { margin-top: 10px; }
 .user-grid {
-  display: grid; gap: 14px; margin-top: 18px;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  justify-content: start; align-items: start;
+  display: grid; margin-top: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 16px; justify-content: start; align-items: start;
 }
 .user-card {
   display: flex; flex-direction: column; gap: 12px; min-width: 0;
-  width: 100%; max-width: 360px;
-  padding: 14px; border: 1px solid var(--border); border-radius: 14px;
+  width: 100%; max-width: 520px;
+  padding: 16px; border: 1px solid var(--border); border-radius: 14px;
   background: var(--bg);
 }
 .user-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -359,9 +359,10 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .user-card-head .pill { flex: none; font-size: 10px; padding: 3px 8px; }
 .user-card-name .pill { font-size: 10px; padding: 3px 7px; }
 .user-card-body { display: grid; gap: 10px; }
+.user-card-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .user-card-body .field { gap: 5px; }
 .user-card-body .field > span { font-size: 11.5px; color: var(--muted); font-weight: 600; }
-.user-card input, .user-card select { font-size: 12.5px; padding: 7px 9px; }
+.user-card input, .user-card select { font-size: 13px; padding: 8px 10px; }
 .user-card .key-saved { padding: 7px 9px; }
 .user-card .key-saved .pill { font-size: 10px; padding: 3px 8px; }
 .key-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -407,6 +408,7 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   .form-grid, .form-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .user-grid { grid-template-columns: minmax(0, 1fr); }
   .user-card { max-width: none; }
+  .user-card-row { grid-template-columns: minmax(0, 1fr); }
   .steps { grid-template-columns: 1fr; }
   .page-header { padding: 12px 16px; }
   .page-main { padding: 20px 14px 48px; }

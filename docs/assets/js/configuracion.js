@@ -46,6 +46,7 @@ let secrets = new Map();
 let keyStatus = new Map();
 const reposByAccount = new Map();
 const keyEdit = new Set();
+const cardErrors = new Map();
 
 function setError(node, message = '') {
   node.textContent = message;
@@ -106,14 +107,21 @@ function nextSlug(base) {
   return slug;
 }
 
-function newCard({ label, base, ownerId }) {
+async function newCard({ label, base, ownerId }) {
   const slug = nextSlug(base);
-  return dbCreateAccount({
-    label,
-    slug,
-    owner_id: ownerId,
-    vault_secret_name: `menutech-${slug}`,
-  });
+  const insert = (value) =>
+    dbCreateAccount({
+      label,
+      slug: value,
+      owner_id: ownerId,
+      vault_secret_name: `menutech-${value}`,
+    });
+  try {
+    return await insert(slug);
+  } catch (error) {
+    if (!/duplicate key|unique/i.test(String(error?.message ?? ''))) throw error;
+    return insert(`${base}-${Math.random().toString(36).slice(2, 6)}`);
+  }
 }
 
 async function createCardFor(profile) {
@@ -133,8 +141,8 @@ async function ensureMainCard() {
       ownerId: ctx.profile.id,
     });
     if (created) accounts.push(created);
-  } catch {
-    // Si ya existe una cuenta principal oculta, se resolverá al recargar.
+  } catch (error) {
+    cardErrors.set(ctx.profile.id, friendlyError(error, 'No se pudo crear la tarjeta.'));
   }
 }
 
@@ -146,7 +154,9 @@ async function ensureDevCards() {
     try {
       const created = await createCardFor(profile);
       if (created) accounts.push(created);
-    } catch {
+      cardErrors.delete(profile.id);
+    } catch (error) {
+      cardErrors.set(profile.id, friendlyError(error, 'No se pudo crear la tarjeta.'));
       failed.push(profileName(profile));
     }
   }
@@ -306,20 +316,35 @@ function repoBlock(account, hasKey) {
     <button class="btn btn-sm" type="button" data-action="repos" data-id="${id}">Cargar repositorios</button>`;
 }
 
-function accountBlock(account) {
-  if (!account) return '';
+function missingAccountBlock(profile) {
+  if (profile.role === 'admin' || profile.role === 'monitor') {
+    return '<div class="user-card-body"><p class="hint">Este rol no usa cuenta ni clave.</p></div>';
+  }
+  const id = escapeHtml(profile.id);
+  const error = cardErrors.get(profile.id);
+  return `
+    <div class="user-card-body">
+      <p class="hint">${escapeHtml(error || 'Falta la tarjeta de cuenta.')}</p>
+      <button class="btn btn-sm" type="button" data-action="create-card" data-id="${id}">Crear tarjeta</button>
+    </div>`;
+}
+
+function accountBlock(profile, account) {
+  if (!account) return missingAccountBlock(profile);
   const id = escapeHtml(account.id);
   const hasKey = Boolean(keyStatus.get(account.id));
   return `
     <div class="user-card-body">
-      <label class="field">
-        <span>Nombre de la tarjeta</span>
-        <input data-action="label" data-id="${id}" value="${escapeHtml(account.label ?? '')}" maxlength="80" autocomplete="off" />
-      </label>
-      <label class="field">
-        <span>Cuenta de repositorios</span>
-        <input data-action="github" data-id="${id}" value="${escapeHtml(account.github_login || '')}" placeholder="@usuario" autocomplete="off" />
-      </label>
+      <div class="user-card-row">
+        <label class="field">
+          <span>Nombre de la tarjeta</span>
+          <input data-action="label" data-id="${id}" value="${escapeHtml(account.label ?? '')}" maxlength="80" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Cuenta de repositorios</span>
+          <input data-action="github" data-id="${id}" value="${escapeHtml(account.github_login || '')}" placeholder="@usuario" autocomplete="off" />
+        </label>
+      </div>
       ${keyBlock(account, hasKey, keyEdit.has(account.id))}
       ${repoBlock(account, hasKey)}
       <label class="switch-field">
@@ -365,7 +390,7 @@ function userCard(profile) {
         </div>
         ${cardStatus(profile, account)}
       </header>
-      ${accountBlock(account)}
+      ${accountBlock(profile, account)}
       ${cardFooter(profile, manageable)}
       ${editable ? userEditor(profile) : ''}
     </article>
@@ -500,6 +525,23 @@ async function saveUserEdits(profile, button) {
   }
 }
 
+async function createCard(profile, button) {
+  button.disabled = true;
+  button.textContent = 'Creando…';
+  try {
+    const created = await createCardFor(profile);
+    if (created) accounts.push(created);
+    cardErrors.delete(profile.id);
+    await refresh();
+    toast('Tarjeta creada.', { type: 'success' });
+  } catch (error) {
+    cardErrors.set(profile.id, friendlyError(error, 'No se pudo crear la tarjeta.'));
+    button.disabled = false;
+    button.textContent = 'Crear tarjeta';
+    renderCards();
+  }
+}
+
 async function handleUserAction(event) {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
@@ -507,6 +549,10 @@ async function handleUserAction(event) {
   if (!profile) return;
   const action = button.dataset.action;
 
+  if (action === 'create-card') {
+    await createCard(profile, button);
+    return;
+  }
   if (action === 'edit') {
     openEditor(profile.id, true);
     return;
