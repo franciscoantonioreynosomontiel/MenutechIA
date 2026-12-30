@@ -261,6 +261,12 @@ async function loadRepositories(epoch) {
   updateComposer();
 }
 
+async function cleanupMyDuplicateAccounts() {
+  const { data, error } = await AUTH.rpc('mt_cleanup_my_duplicate_accounts');
+  if (error) throw error;
+  return Number(data) || 0;
+}
+
 function canUseRestaurants(profile) {
   return isSuperadmin(profile) || (profile?.is_active !== false && profile.can_restaurants === true);
 }
@@ -1476,6 +1482,7 @@ async function boot() {
       location.replace('monitoreo.html');
       return;
     }
+    if (isSuperadmin(state.ctx.profile)) await cleanupMyDuplicateAccounts().catch(() => {});
     const [nextAccounts, nextProfiles] = await Promise.all([
       loadAccounts(),
       loadProfiles().catch(() => []),

@@ -31,6 +31,12 @@ import {
 import { mountModelManager } from './model-manager.js';
 import { formatDate } from './util.js';
 
+async function cleanupMyDuplicateAccounts() {
+  const { data, error } = await AUTH.rpc('mt_cleanup_my_duplicate_accounts');
+  if (error) throw error;
+  return Number(data) || 0;
+}
+
 const nodes = {
   navEmail: document.getElementById('nav-email'),
   logout: document.getElementById('logout'),
@@ -1288,6 +1294,7 @@ async function boot() {
       accessNotice();
       return;
     }
+    await cleanupMyDuplicateAccounts().catch(() => {});
     bind();
     await refresh({ createMissing: true });
     mountModelManager({
