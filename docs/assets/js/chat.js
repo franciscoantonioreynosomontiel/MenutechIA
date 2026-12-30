@@ -115,9 +115,16 @@ function scrollToBottom() {
   nodes.scroll.scrollTop = nodes.scroll.scrollHeight;
 }
 
+let resizeFrame = 0;
+
 function resizePrompt() {
-  nodes.prompt.style.height = 'auto';
-  nodes.prompt.style.height = `${Math.min(nodes.prompt.scrollHeight, 220)}px`;
+  if (resizeFrame) return;
+  const run = () => {
+    resizeFrame = 0;
+    nodes.prompt.style.height = 'auto';
+    nodes.prompt.style.height = `${Math.min(nodes.prompt.scrollHeight, 220)}px`;
+  };
+  resizeFrame = (window.requestAnimationFrame ?? ((callback) => setTimeout(callback, 0)))(run);
 }
 
 function renderAccountSelector() {
@@ -764,11 +771,15 @@ async function pollConversation() {
   const epoch = applyEpoch;
   const conversationId = state.conversation.id;
   const client = state.client;
+  const latest = [...state.events.values()].reduce((value, event) => {
+    return String(event.id ?? '').startsWith('local-') ? value : Math.max(value, timeValue(event));
+  }, 0);
+  const since = latest ? new Date(latest - 1000).toISOString() : null;
   state.pollBusy = true;
   try {
     const [conversationResult, eventsResult] = await Promise.allSettled([
       client.getConversation(conversationId),
-      client.searchEvents(conversationId),
+      client.searchEvents(conversationId, { since }),
     ]);
     if (epoch !== applyEpoch || state.conversation?.id !== conversationId) {
       state.pollBusy = false;
@@ -779,9 +790,16 @@ async function pollConversation() {
       const items = conversationResult.value;
       const fresh = Array.isArray(items) ? items[0] : items?.items?.[0] ?? items;
       if (fresh) {
-        state.conversation = { ...state.conversation, ...fresh };
-        renderHeader();
-        updateComposer();
+        const previous = state.conversation;
+        state.conversation = { ...previous, ...fresh };
+        if (
+          fresh.execution_status !== previous.execution_status ||
+          fresh.title !== previous.title ||
+          fresh.sandbox_status !== previous.sandbox_status
+        ) {
+          renderHeader();
+          updateComposer();
+        }
       }
     }
 

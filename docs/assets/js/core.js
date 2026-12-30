@@ -953,12 +953,13 @@ export class OhClient {
     return this.request(`/api/v1/app-conversations?ids=${id}`);
   }
 
-  searchEvents(id) {
+  searchEvents(id, { since = null, limit = 100 } = {}) {
     const params = new URLSearchParams({
-      limit: '100',
+      limit: String(limit),
       exclude_full_state: 'true',
       sort_order: 'TIMESTAMP_DESC',
     });
+    if (since) params.set('timestamp__gte', since);
     return this.request(`/api/v1/conversation/${id}/events/search?${params}`);
   }
 
