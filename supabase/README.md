@@ -85,10 +85,11 @@ Roles disponibles:
 - `superadmin`: acceso total y único perfil que entra en Configuración. Crea
   objetivos, asigna devs y aprueba o devuelve. No se asigna desde la interfaz.
 
-En la lista de usuarios, el superadmin puede cambiar el rol, editar nombre, correo
-o contraseña, desconectar/reconectar y eliminar. No se puede eliminar ni
-desconectar a sí mismo ni a otra persona con acceso total, y un usuario con
-cuentas asignadas debe reasignarlas antes de eliminarse.
+Cada persona tiene su tarjeta en Configuración. Desde ella el superadmin cambia el
+rol, edita nombre, correo o contraseña, desconecta/reconecta y elimina. No se puede
+eliminar ni desconectar a sí mismo ni a otra persona con acceso total. Al eliminar
+un `dev` se borra también su tarjeta de cuenta con su historial, después de
+confirmarlo.
 
 **B. Desde Supabase.** En **Authentication → Users**, crea los usuarios. Después
 ejecuta `seed.example.sql` cambiando `ADMIN_EMAIL`, o deja que cada persona entre
@@ -99,11 +100,11 @@ La interfaz no tiene registro público; desactiva **Allow new users to sign up**
 
 ## 4. Preparar las cuentas y guardar sus claves
 
-Entra en **Configuración → Cuentas de OpenHands**. La app no crea cuentas nuevas:
+Entra en **Configuración**. La app no crea cuentas nuevas:
 muestra las que ya existen en OpenHands.
 
-1. En cada tarjeta, elige el usuario y escribe su cuenta de GitHub.
-2. Pega la API key en **Clave de OpenHands** y pulsa **Guardar clave**.
+1. En la tarjeta de cada persona escribe su cuenta de GitHub.
+2. Pega la clave de la cuenta en **Clave de la cuenta** y pulsa **Guardar clave**.
 3. La tarjeta pasa a **Clave guardada**. La clave queda cifrada en Vault.
 4. El repositorio por defecto es opcional; el chat puede usar cualquier repositorio
    de esa cuenta de GitHub.
@@ -126,7 +127,8 @@ select vault.update_secret(
 ## 5. Conectar GitHub
 
 Cada cuenta de OpenHands debe tener su cuenta de GitHub conectada en
-`app.all-hands.dev` → **Settings → Integrations**. En **Configuración → Cuentas de
+`app.all-hands.dev` → **Settings → Integrations**. En **Configuración**, en la
+tarjeta de cada cuenta,
 OpenHands** puedes cargar los repositorios y fijar uno por defecto. En el chat,
 cada persona puede cambiarlo entre todos los de su GitHub.
 

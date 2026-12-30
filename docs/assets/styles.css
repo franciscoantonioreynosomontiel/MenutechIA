@@ -300,10 +300,9 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   max-width: 1040px; margin: 0 auto; padding: 28px 24px 60px;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px;
 }
-.card, .account-card, .form-grid, .field, .user-row, .key-row, .key-field { min-width: 0; }
+.card, .user-card, .form-grid, .field, .user-grid { min-width: 0; }
 .field .row { flex-wrap: wrap; }
 .field .row select { flex: 1 1 170px; min-width: 0; }
-.account-top { flex-wrap: wrap; }
 .page-title h1 { font-size: 26px; margin-bottom: 6px; }
 .page-title p { max-width: 740px; line-height: 1.6; font-size: 14px; }
 .section-heading { display: flex; align-items: flex-start; gap: 10px; }
@@ -337,59 +336,59 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   background: var(--danger-soft); color: var(--danger);
   border-radius: var(--radius-sm); font-size: 13px; line-height: 1.5;
 }
-.user-list, .account-list { display: grid; gap: 10px; margin-top: 16px; }
-.account-list { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); align-items: start; }
 #user-hint { margin-top: 10px; }
-.user-row {
-  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
-  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg);
-  flex-wrap: wrap;
+.user-grid {
+  display: grid; gap: 14px; margin-top: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  justify-content: start; align-items: start;
 }
-.user-row .user-main { min-width: 0; flex: 1; }
-.user-row .user-name {
-  font-size: 13px; font-weight: 600; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
+.user-card {
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  width: 100%; max-width: 360px;
+  padding: 14px; border: 1px solid var(--border); border-radius: 14px;
+  background: var(--bg);
 }
-.user-row .user-sub {
-  font-size: 11.5px; color: var(--muted); overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
+.user-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.user-card-id { flex: 1; min-width: 0; }
+.user-card-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13.5px; font-weight: 600; }
+.user-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-card-email {
+  font-size: 11.5px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.user-row select { width: 148px; flex: none; font-size: 12.5px; padding: 7px 9px; }
-.user-api { font-size: 12px; color: var(--muted); flex: none; }
-.user-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-.user-actions select { width: 118px; }
+.user-card-head .pill { flex: none; font-size: 10px; padding: 3px 8px; }
+.user-card-name .pill { font-size: 10px; padding: 3px 7px; }
+.user-card-body { display: grid; gap: 10px; }
+.user-card-body .field { gap: 5px; }
+.user-card-body .field > span { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.user-card input, .user-card select { font-size: 12.5px; padding: 7px 9px; }
+.user-card .key-saved { padding: 7px 9px; }
+.user-card .key-saved .pill { font-size: 10px; padding: 3px 8px; }
+.key-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.key-actions .btn { flex: 1 1 auto; }
+.user-card .switch-field { padding: 8px 10px; gap: 8px; }
+.user-card .switch-title { font-size: 12px; line-height: 1.35; }
+.user-card-foot {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border-soft);
+}
+.user-card-foot select { width: auto; flex: 1 1 88px; font-size: 12px; padding: 6px 8px; }
+.user-card-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; }
+.user-card-actions .btn { padding: 6px 9px; font-size: 12px; }
 .user-editor {
-  flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px; padding-top: 10px; border-top: 1px dashed var(--border);
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+  padding-top: 10px; border-top: 1px dashed var(--border);
 }
-.user-editor .form-actions { grid-column: 1 / -1; margin-top: 0; }
+.user-editor .field { gap: 5px; }
+.user-editor .field label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.user-editor .form-actions { grid-column: auto; margin-top: 0; }
 .btn-danger { color: var(--danger); border-color: #f3cccc; background: var(--danger-soft); }
 .btn-danger:hover { background: #fbdcdc; color: var(--danger); }
-.account-card {
-  border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 14px; display: grid; gap: 10px; background: var(--bg);
-}
-.account-card .row { flex-wrap: wrap; }
-.account-card.is-main { border-color: #f4d0b2; }
-.account-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.account-fields .field > span { font-size: 12px; color: var(--muted); font-weight: 600; }
-.account-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.account-name { font-size: 14px; font-weight: 600; }
-.account-name .pill { margin-left: 6px; font-size: 10.5px; }
-.account-owner { font-size: 12.5px; color: var(--text-dim); }
-.key-row { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
-.key-field { display: grid; gap: 4px; flex: 1 1 240px; }
-.key-field span { font-size: 12px; color: var(--muted); font-weight: 600; }
-.key-field input { font-size: 13px; padding: 8px 10px; }
 .key-saved {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 8px 10px; border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm); background: var(--surface);
 }
-.repo-row { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
-.repo-field { display: grid; gap: 4px; flex: 1 1 220px; min-width: 0; }
-.repo-field span { font-size: 12px; color: var(--muted); font-weight: 600; }
-.repo-field select { width: 100%; font-size: 13px; padding: 8px 10px; }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 10px; }
 .steps > div {
   display: grid; gap: 4px; padding: 12px; background: var(--surface);
@@ -406,13 +405,12 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 
 @media (max-width: 760px) {
   .form-grid, .form-grid-3 { grid-template-columns: minmax(0, 1fr); }
-  .account-fields { grid-template-columns: minmax(0, 1fr); }
-  .account-list { grid-template-columns: minmax(0, 1fr); }
+  .user-grid { grid-template-columns: minmax(0, 1fr); }
+  .user-card { max-width: none; }
   .steps { grid-template-columns: 1fr; }
   .page-header { padding: 12px 16px; }
   .page-main { padding: 20px 14px 48px; }
-  .field .row .btn, .key-row .btn { flex: 1 1 100%; }
-  .account-top { flex-direction: column; align-items: flex-start; }
+  .field .row .btn, .key-actions .btn { flex: 1 1 100%; }
   .key-saved { align-items: flex-start; }
   .page-nav .user-chip { display: none; }
   .topbar-left { gap: 6px; }
@@ -451,11 +449,6 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
   .sidebar .user-chip { display: none; }
-  .user-row { flex-wrap: wrap; }
-  .user-row select { width: 100%; }
-  .user-api { width: 100%; }
-  .user-actions { width: 100%; margin-left: 0; }
-  .user-editor { grid-template-columns: minmax(0, 1fr); }
   .chat-scroll { padding: 18px 14px 8px; }
   .composer-wrap { padding: 12px 14px 16px; }
   .msg .bubble { max-width: 88%; }

@@ -35,6 +35,7 @@
               <h2>Usuarios</h2>
             </div>
           </div>
+          <button class="btn btn-sm btn-ghost" id="users-refresh" type="button">Actualizar</button>
         </div>
 
         <form id="user-form" class="form-grid">
@@ -63,22 +64,9 @@
           </div>
         </form>
         <div class="form-error hidden" id="user-error" role="alert"></div>
+        <p class="hint" id="user-hint">La persona entra con la contraseña que escribas. No se envía correo de confirmación.</p>
 
-        <div class="user-list" id="user-list"></div>
-      </section>
-
-      <section class="card">
-        <div class="card-head">
-          <div class="section-heading">
-            <span class="step-badge">2</span>
-            <div>
-              <h2>Cuentas</h2>
-            </div>
-          </div>
-          <button class="btn btn-sm btn-ghost" id="accounts-refresh" type="button">Actualizar</button>
-        </div>
-
-        <div class="account-list" id="account-list"></div>
+        <div class="user-grid" id="user-grid"></div>
       </section>
     </main>
 

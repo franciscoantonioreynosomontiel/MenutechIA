@@ -99,14 +99,17 @@ cuentas de ejemplo.
 
 **A. Desde Configuración (recomendado).** Despliega la Edge Function
 `manage-users` (ver más abajo). El formulario pide nombre, correo, contraseña
-inicial y rol. El correo se confirma automáticamente.
+inicial y rol. No se envía correo de confirmación: la cuenta queda lista para
+entrar con la contraseña que escribas.
 
 Roles disponibles: `dev` (usa el chat con su cuenta y ve sus objetivos), `monitor`
 (solo el panel de objetivos), `admin` (solo lectura de cuentas de devs/monitores y
 objetivos) y `superadmin` (acceso total, no se asigna desde la interfaz). Al crear
-un `dev`, su ficha de cuenta aparece en la sección **Cuentas** para completar la
-clave y el repositorio. En la lista de usuarios, quien administra puede cambiar el
-rol, editar nombre, correo o contraseña, desconectar/reconectar y eliminar.
+un `dev` aparece su tarjeta con la cuenta para completar la clave y el repositorio.
+Cada tarjeta reúne los datos de la persona, su cuenta de repositorios, su clave, su
+repositorio por defecto y sus acciones: cambiar rol, editar nombre, correo o
+contraseña, desconectar/reconectar y eliminar. Al eliminar un `dev` se borran
+también su tarjeta de cuenta y su historial.
 
 **B. Desde Supabase.** En **Authentication → Users**, crea las cuentas. Después
 ejecuta `supabase/seed.example.sql` cambiando `ADMIN_EMAIL`, o deja que cada
@@ -117,11 +120,11 @@ to sign up** en **Authentication → Providers → Email**.
 
 ### 4. Preparar las cuentas y guardar sus claves
 
-Entra como administrador → **Configuración → Cuentas de OpenHands**. La app no
-crea cuentas nuevas: muestra las que ya existen en OpenHands.
+Entra como administrador → **Configuración**. Cada persona con rol `dev` tiene su
+tarjeta; la app no crea cuentas nuevas en OpenHands, solo su ficha interna.
 
-1. En cada tarjeta, elige el usuario y escribe su cuenta de GitHub.
-2. Pega la API key de OpenHands en **Clave de OpenHands** y pulsa **Guardar clave**.
+1. En la tarjeta de cada persona escribe su cuenta de GitHub.
+2. Pega la clave de la cuenta en **Clave de la cuenta** y pulsa **Guardar clave**.
 3. La tarjeta pasa a **Clave guardada**. Desde ahí puedes cambiarla cuando quieras.
 4. El repositorio por defecto es opcional: si lo dejas vacío, el chat elige entre
    todos los repositorios de esa cuenta de GitHub.
@@ -155,8 +158,8 @@ select vault.update_secret(
 En `app.all-hands.dev`, entra a cada cuenta de OpenHands y conecta su cuenta de
 GitHub en **Settings → Integrations**.
 
-En **Configuración → Cuentas de OpenHands** puedes pulsar **Cargar repositorios**
-si quieres fijar uno por defecto. En el chat, cada persona puede cambiarlo por
+En **Configuración** puedes pulsar **Cargar repositorios** en la tarjeta de cada
+cuenta si quieres fijar uno por defecto. En el chat, cada persona puede cambiarlo por
 cualquier otro repositorio de su GitHub.
 
 ### 6. Publicar
@@ -314,7 +317,7 @@ Cada llamada se hace desde el navegador con la clave de la cuenta seleccionada:
   URLs** (por ejemplo `https://usuario.github.io/MenutechIA/` y
   `https://usuario.github.io/MenutechIA/login.html`). Vuelve a enviar el correo.
 - **“Cuenta sin clave”**: en Configuración, pega la clave en la tarjeta de la
-  cuenta y pulsa **Guardar clave**.
+  persona y pulsa **Guardar clave**.
 - **“Sin repositorio”**: en el chat, elige un repositorio en la barra lateral. Si
   no aparece ninguno, conecta GitHub en esa cuenta de OpenHands.
 - **“La función para crear usuarios no está desplegada”**: despliega
