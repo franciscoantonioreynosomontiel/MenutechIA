@@ -6,7 +6,6 @@ function isModelAsset(url) {
   if (url.origin === self.location.origin) {
     return (
       url.pathname.includes('/assets/models/') ||
-      url.pathname.endsWith('/assets/personaje.svg') ||
       /\/assets\/js\/vendor\/(model-viewer|meshopt_decoder|gltf-optimizer|draco\/|basis\/)/.test(url.pathname)
     );
   }

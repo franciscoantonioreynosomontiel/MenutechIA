@@ -8,7 +8,7 @@ Chat estático (`docs/`) sobre **OpenHands Cloud** con paneles laterales de obje
 e ideas dentro del chat. El frontend es HTML/CSS/JS; Supabase aporta Auth, Postgres con RLS y Vault
 para las claves. Se publica con GitHub Pages desde `/docs`.
 
-La raíz `index.html` presenta un modelo 3D con un póster 2D mientras carga, mensajes
+La raíz `index.html` presenta un modelo 3D con el póster 2D elegido, si existe, mientras carga, mensajes
 en un globo y un botón **Comenzar** que lleva a cada rol a su interfaz. El acceso
 vive en `login.html`. Los modelos se comprimen en el navegador y se guardan en tres
 calidades (alta, media y baja).
@@ -49,7 +49,7 @@ docs/objetivos.html             redirección a monitoreo.html (enlaces antiguos)
 docs/configuracion.html         administración (solo superadmin)
 docs/sw.js                      caché de modelos y visor
 docs/assets/styles.css          tema claro con naranjas (#f97316)
-docs/assets/personaje.svg       póster 2D por defecto de la bienvenida
+docs/assets/personaje.svg       recurso de ejemplo; no se muestra por defecto
 docs/assets/js/core.js          Supabase, auth, RLS, Vault, OhClient, formato
 docs/assets/js/login.js         lógica del login
 docs/assets/js/bienvenida.js    mensajes, calidad del modelo y destino por rol
@@ -115,8 +115,8 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
 - `mt_models(id, name, gltf_high_url, gltf_medium_url, gltf_low_url, poster_url,
   size_high, size_medium, size_low, is_active, created_by, created_at)`; guarda
   las tres versiones ya comprimidas. Solo puede haber un `is_active`.
-  `poster_url` es la imagen 2D que se muestra mientras carga el 3D; si está vacía
-  se usa `docs/assets/personaje.svg`.
+  `poster_url` es la imagen 2D opcional que se muestra mientras carga el 3D; si
+  está vacía no se muestra ningún póster ni personaje por defecto.
 
 Funciones clave:
 
@@ -206,11 +206,12 @@ Funciones clave:
   `Bienvenido al departamento de sistemas.`; los siguientes salen de
   `CONFIG.welcome.messages`. El globo se puede pulsar o activar con Enter/Espacio
   para avanzar. No hay emojis.
-- Mientras carga el 3D se ve el póster 2D: `poster_url` del modelo activo o
-  `docs/assets/personaje.svg` por defecto. El póster se puede cambiar en
-  Configuración. Si el modelo no está disponible, el póster y el botón siguen
-  funcionando. El modelo se busca en este orden: direcciones de `CONFIG.welcome`,
-  modelo activo de `mt_models` y `assets/models/asistente.glb`.
+- Mientras carga el 3D se ve el póster 2D solo si existe: `poster_url` del modelo
+  activo o `CONFIG.welcome.posterUrl`. Si no hay póster, no se muestra ningún
+  personaje por defecto. El póster se puede cambiar en Configuración. Si el modelo
+  no está disponible, el póster y el botón siguen funcionando. El modelo se busca
+  en este orden: direcciones de `CONFIG.welcome`, modelo activo de `mt_models` y
+  `assets/models/asistente.glb`.
 - En equipos muy limitados (memoria <= 4 GB o <= 2 núcleos) no se carga el 3D
   automáticamente: se muestra el póster y un botón **Ver en 3D**. Así un móvil
   antiguo no se queda sin memoria al entrar.
@@ -240,8 +241,9 @@ Funciones clave:
   (2048 px), media (768 px) y baja (256 px con meshopt alto). La versión baja queda
   pensada para equipos y móviles de gama baja.
 - Debajo del modelo activo, **Póster 2D de bienvenida** permite elegir una imagen
-  PNG, JPG, WebP o SVG y guardarla en `poster_url`; **Usar personaje** vuelve al
-  SVG por defecto. La imagen se sube al mismo almacenamiento.
+  PNG, JPG, WebP o SVG y guardarla en `poster_url`; **Quitar póster** la elimina y
+  deja la bienvenida sin imagen hasta que se elija otra. La imagen se sube al mismo
+  almacenamiento.
 - Las versiones se suben al almacenamiento de archivos y se guardan en
   `mt_models`. Al activar una, la anterior se desactiva. Solo el superadmin sube,
   activa o quita modelos. **Quitar** borra la ficha y, si la Edge Function
@@ -303,10 +305,10 @@ Funciones clave:
   `login.html` sin sesión. Con sesión, el destino es chat para dev/admin,
   Configuración para un superadmin sin cuenta y `monitoreo.html` para monitor. El
   primer mensaje del globo es fijo y siempre va primero; no añadir emojis.
-- El póster 2D se muestra mientras carga el 3D. El valor por defecto es
-  `docs/assets/personaje.svg`; el superadmin puede cambiarlo en Configuración y se
-  guarda en `mt_models.poster_url`. En equipos muy limitados no se carga el 3D
-  solo: se muestra el póster y **Ver en 3D**.
+- El póster 2D es opcional y se muestra mientras carga el 3D. No hay personaje por
+  defecto: solo aparece la imagen que el superadmin suba en Configuración, guardada
+  en `mt_models.poster_url`. En equipos muy limitados no se carga el 3D solo: se
+  muestra el póster si existe y **Ver en 3D**.
 - El modelo se muestra con `model-viewer` local y el decodificador meshopt local.
   No cargar el visor desde una CDN ni mostrar marcas de almacenamiento en la
   interfaz. El campo de Configuración se llama **Modelo de bienvenida**.
@@ -429,7 +431,7 @@ servidor local que simula Supabase y OpenHands:
   `#user-role`, el selector de rol en cada fila de usuario y `#repo-select` en el
   chat; y que no hay desbordamiento horizontal en móvil.
 - Bienvenida: la raíz muestra la bienvenida con o sin sesión y pide el modelo
-  activo de `mt_models`, muestra el póster por defecto, el primer mensaje fijo y
+  activo de `mt_models`, muestra el póster elegido si existe, el primer mensaje fijo y
   el botón **Comenzar** grande. Sin sesión, **Comenzar** lleva a `login.html`; con
   sesión, monitor va a `monitoreo.html`, superadmin sin cuenta a Configuración y
   dev/admin a `chat.html`. Se prueba la selección de calidad (alta/media/baja y móvil), el

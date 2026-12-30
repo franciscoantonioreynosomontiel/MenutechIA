@@ -18,7 +18,6 @@ const DEFAULT_EXTRA_MESSAGES = [
 const MODEL_CACHE_KEY = 'menutech.modelo.bienvenida.v2';
 const MODEL_CACHE_TTL = 30 * 60 * 1000;
 const DEFAULT_MODELS = ['assets/models/asistente.glb', 'assets/models/asistente.gltf'];
-const DEFAULT_POSTER = 'assets/personaje.svg';
 
 const nodes = {
   user: document.getElementById('welcome-user'),
@@ -220,11 +219,19 @@ function veryLowPower() {
 
 function setPoster(url) {
   if (!nodes.poster) return;
+  const src = String(url || '').trim();
   nodes.poster.onerror = () => {
     nodes.poster.onerror = null;
-    nodes.poster.src = DEFAULT_POSTER;
+    nodes.poster.removeAttribute('src');
+    nodes.poster.classList.add('is-hidden');
   };
-  nodes.poster.src = url || DEFAULT_POSTER;
+  if (!src) {
+    nodes.poster.removeAttribute('src');
+    nodes.poster.classList.add('is-hidden');
+    return;
+  }
+  nodes.poster.classList.remove('is-hidden');
+  nodes.poster.src = src;
 }
 
 function showFallback({ offer3d = false } = {}) {
@@ -280,7 +287,7 @@ async function initModel({ force = false } = {}) {
     else clearModelCache();
   }
 
-  setPoster(CONFIG.welcome?.posterUrl || model?.poster_url || DEFAULT_POSTER);
+  setPoster(CONFIG.welcome?.posterUrl || model?.poster_url || '');
 
   if (!force && veryLowPower()) {
     showFallback({ offer3d: true });
@@ -407,7 +414,7 @@ async function boot() {
   });
 
   registerModelCache();
-  setPoster(DEFAULT_POSTER);
+  setPoster(CONFIG.welcome?.posterUrl || '');
   nodes.view3d?.addEventListener('click', () => {
     nodes.view3d.classList.add('hidden');
     initModel({ force: true }).catch(() => showFallback());

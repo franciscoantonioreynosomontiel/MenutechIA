@@ -53,19 +53,19 @@ const TEMPLATE = `
 
     <div class="model-poster-card">
       <div class="model-poster-preview">
-        <img data-poster-img src="assets/personaje.svg" alt="Póster de bienvenida" />
+        <img data-poster-img alt="Póster de bienvenida" hidden />
       </div>
       <div class="model-poster-copy">
         <div class="model-poster-head">
           <span class="model-status-label">Póster 2D de bienvenida</span>
-          <span class="model-poster-note" data-poster-note>Personaje por defecto</span>
+          <span class="model-poster-note" data-poster-note>Sin póster</span>
         </div>
-        <p class="model-note">Se muestra mientras carga el modelo 3D. Usa una imagen vertical del mismo personaje.</p>
+        <p class="model-note">Se muestra mientras carga el modelo 3D. Usa una imagen vertical.</p>
         <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden data-poster-input />
         <div class="model-poster-actions">
           <button class="btn btn-sm btn-primary" type="button" data-poster-pick>Elegir imagen</button>
           <button class="btn btn-sm" type="button" data-poster-save disabled>Guardar póster</button>
-          <button class="btn btn-sm btn-ghost" type="button" data-poster-reset disabled>Usar personaje</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-poster-reset disabled>Quitar póster</button>
         </div>
       </div>
     </div>
@@ -520,13 +520,19 @@ export async function mountModelManager({ root, refreshButton }) {
     if (!nodes.posterImg) return;
     const model = activeModel();
     const saved = model?.poster_url || '';
-    const src = state.posterPreview || saved || 'assets/personaje.svg';
-    if (nodes.posterImg.getAttribute('src') !== src) nodes.posterImg.src = src;
+    const src = state.posterPreview || saved;
+    if (src) {
+      if (nodes.posterImg.getAttribute('src') !== src) nodes.posterImg.src = src;
+      nodes.posterImg.hidden = false;
+    } else {
+      nodes.posterImg.removeAttribute('src');
+      nodes.posterImg.hidden = true;
+    }
     nodes.posterNote.textContent = state.posterFile
       ? 'Listo para guardar'
       : saved
         ? 'Póster personalizado'
-        : 'Personaje por defecto';
+        : 'Sin póster';
     nodes.posterPick.disabled = state.busy || !model;
     nodes.posterSave.disabled = state.busy || !model || !state.posterFile;
     nodes.posterReset.disabled = state.busy || !model || !saved;
@@ -1026,7 +1032,7 @@ export async function mountModelManager({ root, refreshButton }) {
     setBusy(true, 'Guardando póster…');
     try {
       const stamp = Date.now().toString(36);
-      const base = slugify(model.name || 'personaje');
+      const base = slugify(model.name || 'modelo');
       const uploaded = await uploadAsset(state.posterFile, 'image', {
         publicId: `${base}-poster-${stamp}`,
         fileName: `${base}-poster.${(state.posterFile.name.split('.').pop() || 'png').toLowerCase()}`,
@@ -1057,7 +1063,7 @@ export async function mountModelManager({ root, refreshButton }) {
       );
       clearPosterSelection();
       render();
-      toast('Se usará el personaje por defecto.', { type: 'success' });
+      toast('Se quitó el póster.', { type: 'success' });
     } catch (error) {
       setError(friendlyError(error, 'No se pudo quitar el póster.'));
     } finally {
