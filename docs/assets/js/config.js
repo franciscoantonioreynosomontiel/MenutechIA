@@ -27,7 +27,7 @@ window.MENUTECH_CONFIG = {
   // la cuenta y una preset de subida sin firma. La preset debe permitir archivos
   // sin formato y escribir en la carpeta indicada.
   cloudinary: {
-    cloudName: '',
+    cloudName: 'dp776nphp',
     uploadPreset: '',
     folder: 'menutech/modelos',
   },
