@@ -905,6 +905,14 @@ export class OhClient {
     return this.request('/api/v1/users/git-info');
   }
 
+  gitProviders() {
+    return this.request('/oauth/git-providers');
+  }
+
+  checkGitProvider(id) {
+    return this.request(`/oauth/git-providers/${encodeURIComponent(id)}/check`, { method: 'POST' });
+  }
+
   gitRepositories() {
     return this.request('/api/v1/git/repositories/search?provider=github&limit=100');
   }

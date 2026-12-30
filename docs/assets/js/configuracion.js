@@ -930,10 +930,25 @@ async function testGitConnection(account, button) {
   button.textContent = 'Comprobando…';
   try {
     const client = new OhClient(account, createKeyLoader(account));
-    const [info, repos] = await Promise.all([
+    const [providers, info, repos] = await Promise.all([
+      client.gitProviders().catch(() => null),
       client.gitInfo().catch(() => null),
       client.gitRepositories().catch(() => null),
     ]);
+    const providerList = Array.isArray(providers) ? providers : providers?.items ?? [];
+    const provider = providerList.find((item) => item.provider_type === 'github');
+    if (provider && !provider.connected) {
+      throw new Error('La cuenta no tiene una conexión de repositorios activa. Vuelve a conectarla.');
+    }
+    if (provider?.needs_reconnect) {
+      throw new Error('La conexión de repositorios necesita reconectarse antes de publicar cambios.');
+    }
+    if (provider) {
+      const check = await client.checkGitProvider(provider.id).catch(() => null);
+      if (check && (check.status === 'invalid' || check.needs_reconnect)) {
+        throw new Error('La conexión de repositorios necesita reconectarse antes de publicar cambios.');
+      }
+    }
     const items = Array.isArray(repos?.items) ? repos.items : [];
     if (!info && !items.length) throw new Error('No se pudo comprobar la conexión de repositorios.');
     if (!items.length) throw new Error('Esta cuenta no tiene repositorios visibles.');

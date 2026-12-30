@@ -180,7 +180,9 @@ Funciones clave:
    modo automático añade `system_message_suffix` para push directo a la rama
    principal. El interruptor automático es solo para superadmin y empieza apagado.
    Al crear una conversación se envía el `git_provider` del repositorio elegido
-   para que use la conexión correcta de esa cuenta. El chat sondea cada 1-2 s y
+   y, si la cuenta tiene una sola conexión lista, su `git_provider_id`, para que
+   use exactamente esa conexión. Si la conexión necesita reconectarse, se avisa
+   antes de crear la conversación. El chat sondea cada 1-2 s y
    muestra una traza en vivo con la acción y el razonamiento depurados; no espera
    a que se refresque la página para pintar los mensajes del asistente. Solo el
    superadmin ve el botón **Eliminar** de cada conversación; un dev no puede borrar
@@ -437,7 +439,8 @@ servidor local que simula Supabase y OpenHands:
   la traza de actividad y el mensaje final aparecen sin recargar; la eliminación
   llama a la API de la cuenta elegida y borra el espejo. Al cambiar de cuenta, las
   peticiones usan la clave nueva y una respuesta atrasada de la cuenta anterior no
-  pinta nada en la nueva.
+  pinta nada en la nueva. La conversación nueva incluye el `git_provider_id` de la
+  conexión lista de esa cuenta y se detiene con un aviso si necesita reconectarse.
 - Paneles: los paneles flotan y no mueven el chat; Configuración crea objetivos
   con chips y enlace de repositorio; dev ve solo sus objetivos y envía a revisión;
   `monitoreo.html` permite al superadmin aprobar objetivos e ideas. El reporte

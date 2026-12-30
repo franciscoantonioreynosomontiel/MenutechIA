@@ -45,6 +45,7 @@ const state = {
   keyReady: false,
   repo: null,
   reposByAccount: new Map(),
+  providersByAccount: new Map(),
   profiles: [],
   history: [],
   conversation: null,
@@ -208,6 +209,17 @@ function renderRepoSelector() {
   nodes.repoSelect.innerHTML = show ? repoOptions(repos, state.repo) : '';
   nodes.repoSelect.disabled = !show || isBusy();
   if (show) nodes.repoSelect.value = state.repo || '';
+}
+
+async function loadGitProviders(client, account, { force = false } = {}) {
+  if (!client || !account) return [];
+  if (!force && state.providersByAccount.has(account.id)) {
+    return state.providersByAccount.get(account.id);
+  }
+  const data = await client.gitProviders();
+  const items = Array.isArray(data) ? data : data?.items ?? [];
+  state.providersByAccount.set(account.id, items);
+  return items;
 }
 
 async function loadRepositories(epoch) {
@@ -829,6 +841,30 @@ async function startNewConversation(text) {
   const client = state.client;
   const repository = state.repo || account?.default_repository || null;
   if (!repository) return;
+  const provider = repoProvider(repository, account, state.conversation?.git_provider);
+  const branch = repoBranch(repository, account);
+
+  let providerId = null;
+  if (provider) {
+    let providers = state.providersByAccount.get(account.id);
+    if (!providers) {
+      try {
+        providers = await loadGitProviders(client, account);
+      } catch {
+        providers = [];
+      }
+      if (epoch !== applyEpoch || state.account?.id !== accountId) return;
+    }
+    const matches = providers.filter((item) => item.provider_type === provider);
+    const ready = matches.filter((item) => item.connected && !item.needs_reconnect);
+    if (!ready.length && matches.length) {
+      toast('La conexión de repositorios de esta cuenta no está activa. Vuelve a conectarla en Configuración.', {
+        type: 'error',
+      });
+      return;
+    }
+    if (ready.length === 1) providerId = ready[0].id;
+  }
 
   state.starting = true;
   state.sending = false;
@@ -859,12 +895,11 @@ async function startNewConversation(text) {
   updateComposer();
 
   try {
-    const provider = repoProvider(repository, account, state.conversation?.git_provider);
-    const branch = repoBranch(repository, account);
     const task = await client.startConversation({
       initial_message: { role: 'user', content: [{ type: 'text', text }], run: true },
       selected_repository: repository,
       ...(provider ? { git_provider: provider } : {}),
+      ...(providerId ? { git_provider_id: providerId } : {}),
       ...(branch ? { selected_branch: branch } : {}),
       system_message_suffix: buildSystemSuffix(account),
     });
@@ -1103,7 +1138,11 @@ async function applyAccount(account) {
       state.keyReady = true;
       renderRepoSelector();
       updateComposer();
-      await Promise.all([loadRepositories(epoch), loadHistory(epoch)]);
+      await Promise.all([
+        loadRepositories(epoch),
+        loadHistory(epoch),
+        loadGitProviders(state.client, account).catch(() => []),
+      ]);
       if (epoch !== applyEpoch) return;
     } catch {
       if (epoch !== applyEpoch) return;
