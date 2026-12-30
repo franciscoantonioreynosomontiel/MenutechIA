@@ -44,6 +44,7 @@ supabase/migrations/008_menutech_diagnose.sql
 supabase/migrations/009_menutech_public_model.sql
 supabase/migrations/010_menutech_poster.sql
 supabase/migrations/011_menutech_activity.sql
+supabase/migrations/012_menutech_delete_conversations.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
@@ -56,7 +57,8 @@ un dev lea el nombre de quien propuso una idea. La séptima añade `mt_models` y
 `mt_diagnose`, que dice si la sesión puede crear tarjetas y guardar claves sin
 dejar nada escrito. La novena permite leer el modelo activo sin sesión para la
 bienvenida. La décima asegura la columna `poster_url` en instalaciones antiguas.
-La undécima guarda los inicios y cierres de sesión del reporte.
+La undécima guarda los inicios y cierres de sesión del reporte. La duodécima
+refuerza que solo el superadmin pueda borrar conversaciones y mensajes del espejo.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.

@@ -234,7 +234,7 @@ async function ensureMainCard() {
   if (mainAccount()) return;
   try {
     const created = await newCard({
-      label: 'Principal',
+      label: ctx.profile.display_name || ctx.profile.email || 'Principal',
       base: 'principal',
       ownerId: ctx.profile.id,
     });
@@ -414,7 +414,11 @@ function repoBlock(account, hasKey) {
       <span>Repositorio por defecto</span>
       <select data-action="repo" data-id="${id}">${repoOptions(account)}</select>
     </label>
-    <button class="btn btn-sm" type="button" data-action="repos" data-id="${id}">Cargar repositorios</button>`;
+    <div class="row">
+      <button class="btn btn-sm" type="button" data-action="repos" data-id="${id}">Cargar repositorios</button>
+      <button class="btn btn-sm btn-ghost" type="button" data-action="test-git" data-id="${id}">Probar conexión</button>
+    </div>
+    <p class="hint">La conexión de repositorios debe permitir escritura para publicar cambios.</p>`;
 }
 
 function missingAccountBlock(profile) {
@@ -901,6 +905,8 @@ async function handleAccountAction(event) {
   if (!account) return;
   if (button.dataset.action === 'repos') {
     await loadReposForAccount(account);
+  } else if (button.dataset.action === 'test-git') {
+    await testGitConnection(account, button);
   } else if (button.dataset.action === 'change-key') {
     keyEdit.add(account.id);
     renderCards();
@@ -911,6 +917,67 @@ async function handleAccountAction(event) {
   } else if (button.dataset.action === 'save-key') {
     const input = button.closest('.user-card')?.querySelector('input[data-action="key"]');
     if (input) await saveAccountKey(account, input, button);
+  }
+}
+
+async function testGitConnection(account, button) {
+  if (!keyStatus.get(account.id)) {
+    toast('Guarda primero la clave de esta cuenta.', { type: 'error' });
+    return;
+  }
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Comprobando…';
+  try {
+    const client = new OhClient(account, createKeyLoader(account));
+    const [providers, info, repos] = await Promise.all([
+      client.gitProviders().catch(() => null),
+      client.gitInfo().catch(() => null),
+      client.gitRepositories().catch(() => null),
+    ]);
+    const providerList = Array.isArray(providers) ? providers : providers?.items ?? [];
+    const provider = providerList.find((item) => item.provider_type === 'github');
+    if (provider && !provider.connected) {
+      throw new Error('La cuenta no tiene una conexión de repositorios activa. Vuelve a conectarla.');
+    }
+    if (provider?.needs_reconnect) {
+      throw new Error('La conexión de repositorios necesita reconectarse antes de publicar cambios.');
+    }
+    if (provider) {
+      const check = await client.checkGitProvider(provider.id).catch(() => null);
+      if (check && (check.status === 'invalid' || check.needs_reconnect)) {
+        throw new Error('La conexión de repositorios necesita reconectarse antes de publicar cambios.');
+      }
+    }
+    const items = Array.isArray(repos?.items) ? repos.items : [];
+    if (!info && !items.length) throw new Error('No se pudo comprobar la conexión de repositorios.');
+    if (!items.length) throw new Error('Esta cuenta no tiene repositorios visibles.');
+    const login = info?.login ? `@${info.login}` : null;
+    const expected = String(account.github_login ?? '').replace(/^@/, '').toLowerCase();
+    if (expected && info?.login && info.login.toLowerCase() !== expected) {
+      toast(
+        `La conexión es de ${login}, no de @${expected}. Vuelve a autorizarla en esta cuenta.`,
+        { type: 'error', timeout: 8000 },
+      );
+      return;
+    }
+    if (account.default_repository && !items.some((repo) => repo.full_name === account.default_repository)) {
+      toast(
+        `La conexión${login ? ` de ${login}` : ''} no ve el repositorio por defecto. Revisa su permiso de lectura y escritura.`,
+        { type: 'error', timeout: 8000 },
+      );
+      return;
+    }
+    toast(
+      `Conexión correcta${login ? ` como ${login}` : ''} · ${items.length} repositorios. Debe tener permiso de escritura para publicar cambios.`,
+      { type: 'success', timeout: 8000 },
+    );
+  } catch (error) {
+    const message = await reportWriteError(error, 'No se pudo comprobar la conexión de repositorios.');
+    if (message) toast(message, { type: 'error' });
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
   }
 }
 

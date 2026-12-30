@@ -79,6 +79,7 @@ supabase/migrations/008_menutech_diagnose.sql
 supabase/migrations/009_menutech_public_model.sql
 supabase/migrations/010_menutech_poster.sql
 supabase/migrations/011_menutech_activity.sql
+supabase/migrations/012_menutech_delete_conversations.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/functions/delete-asset/index.ts
@@ -178,6 +179,14 @@ Funciones clave:
    pregunta en la conversación si se quiere preparar la propuesta de cambios. El
    modo automático añade `system_message_suffix` para push directo a la rama
    principal. El interruptor automático es solo para superadmin y empieza apagado.
+   Al crear una conversación se envía el `git_provider` del repositorio elegido
+   y, si la cuenta tiene una sola conexión lista, su `git_provider_id`, para que
+   use exactamente esa conexión. Si la conexión necesita reconectarse, se avisa
+   antes de crear la conversación. El chat sondea cada 1-2 s y
+   muestra una traza en vivo con la acción y el razonamiento depurados; no espera
+   a que se refresque la página para pintar los mensajes del asistente. Solo el
+   superadmin ve el botón **Eliminar** de cada conversación; un dev no puede borrar
+   filas del espejo (`012_menutech_delete_conversations.sql`).
 9. `chat.html` monta `panels.js`: pestaña vertical **Objetivos** a la izquierda y
    **Ideas** a la derecha. Los paneles flotan sobre el chat sin moverlo y solo se
    abre uno a la vez. No hay contadores, resúmenes ni párrafos explicativos.
@@ -381,15 +390,35 @@ Funciones clave:
   de conversaciones) y luego el usuario, después de confirmarlo. La cuenta principal
   del superadmin nunca se borra porque no se puede eliminar a sí mismo.
 - Interfaz y textos en español, tema claro con naranja.
-- El chat solo pinta `MessageEvent` de usuario/asistente. Ocultar `ActionEvent`,
-  `ObservationEvent`, terminal, bloques de código, rutas absolutas y errores crudos.
+- El chat pinta `MessageEvent` de usuario/asistente y una traza breve de
+  `ActionEvent` mientras la conversación está en marcha. La traza usa verbos
+  cortos, nombres de archivo sin ruta y el razonamiento depurado; nunca muestra
+  terminal, comandos, salidas, bloques de código ni rutas absolutas. Al terminar,
+  el mensaje final del asistente reemplaza la traza.
+- El chat no debe esperar a un refresco para mostrar mensajes o actividad. El
+  sondeo sigue al menos dos ciclos después de que la conversación deje de estar en
+  marcha, porque la plataforma puede marcar el final un instante antes de publicar
+  el último evento.
+- Solo el superadmin puede eliminar conversaciones desde el chat. La interfaz
+  borra la conversación de la API con la clave de la cuenta y su espejo con las
+  políticas de `mt_conversations` y `mt_messages`; un dev nunca ve esa acción y la
+  base se la rechaza aunque intente llamar a la API directamente.
+- Cada cuenta usa su propia clave, su propio cliente, su historial y su repositorio.
+  Al cambiar de cuenta se cancela el sondeo y cualquier respuesta en vuelo se
+  descarta comparando la época y el `id` de la cuenta. El chat nunca reutiliza la
+  clave, los eventos, el repositorio ni el historial de otra cuenta, aunque todas
+  compartan el mismo dominio.
 - Si hay respuesta del asistente, no mostrar `ErrorEvent` transitorios. Si no la
   hay, traducir el error a un consejo accionable sin marcas (saldo, conexión,
   rama, clave).
-- El sufijo del sistema debe pedir tono natural: decir qué revisará, resumir qué
-  hizo y, si el modo automático está apagado, preguntar si se prepara el PR. Puede
+- El sufijo del sistema debe pedir tono natural: decir qué revisará, comentar en
+  mensajes breves qué hace y qué archivos toca mientras trabaja, resumir qué hizo
+  y, si el modo automático está apagado, preguntar si se prepara el PR. Puede
   nombrar servicios concretos si el cambio los requiere, pero no debe presentarse
-  con el nombre de la plataforma del asistente.
+  con el nombre de la plataforma del asistente ni afirmar que existe un PR si no
+  pudo subir la rama. Si el repositorio rechaza la escritura, debe intentar un fork
+  en la cuenta conectada y abrir la propuesta desde ahí; si tampoco puede, explicar
+  qué permiso falta.
 - Eventos: ordenar por `timestamp`; deduplicar por `id`.
 
 ## Verificación
@@ -407,6 +436,13 @@ servidor local que simula Supabase y OpenHands:
   cambio de rol, editar, desconectar/reconectar y eliminar), usuario normal (solo
   su cuenta, selector de repositorio, sin Configuración), admin (espejo, sin
   composer), login, móvil.
+- Chat: el selector muestra el nombre de la persona (no `dev1`) y solo cuentas de
+  perfiles activos; el superadmin ve **Eliminar** en cada conversación y un dev no;
+  la traza de actividad y el mensaje final aparecen sin recargar; la eliminación
+  llama a la API de la cuenta elegida y borra el espejo. Al cambiar de cuenta, las
+  peticiones usan la clave nueva y una respuesta atrasada de la cuenta anterior no
+  pinta nada en la nueva. La conversación nueva incluye el `git_provider_id` de la
+  conexión lista de esa cuenta y se detiene con un aviso si necesita reconectarse.
 - Paneles: los paneles flotan y no mueven el chat; Configuración crea objetivos
   con chips y enlace de repositorio; dev ve solo sus objetivos y envía a revisión;
   `monitoreo.html` permite al superadmin aprobar objetivos e ideas. El reporte
@@ -469,8 +505,8 @@ desbordamiento y las rutas nuevas.
    `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql`,
    `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql`,
    `007_menutech_models.sql`, `008_menutech_diagnose.sql`,
-   `009_menutech_public_model.sql`, `010_menutech_poster.sql` y
-   `011_menutech_activity.sql`.
+   `009_menutech_public_model.sql`, `010_menutech_poster.sql`,
+   `011_menutech_activity.sql` y `012_menutech_delete_conversations.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
