@@ -8,6 +8,7 @@ import {
   dbCreateUser,
   dbDeleteAccount,
   dbDeleteUser,
+  dbIsSuperadmin,
   dbSetSecret,
   dbSetUserActive,
   dbUpdateAccount,
@@ -53,6 +54,45 @@ const cardErrors = new Map();
 function setError(node, message = '') {
   node.textContent = message;
   node.classList.toggle('hidden', !message);
+}
+
+const PERMISSION_ERROR = /row-level security|permission denied/i;
+
+function accessNotice() {
+  const email = ctx?.profile?.email ?? '';
+  document.body.innerHTML = `
+    <div class="page-center">
+      <div class="card fatal-card">
+        <div class="auth-brand">MenutechIA</div>
+        <h1>Tu sesión no tiene acceso total</h1>
+        <p class="muted">La base de datos no reconoce esta sesión con acceso total, así que no puede crear ni editar tarjetas. Vuelve a entrar y, si el aviso sigue apareciendo, tu perfil necesita revisarse.</p>
+        ${email ? `<p class="muted">${escapeHtml(email)}</p>` : ''}
+        <button class="btn btn-primary" type="button" id="access-relogin">Volver a entrar</button>
+      </div>
+    </div>`;
+  const button = document.getElementById('access-relogin');
+  button?.addEventListener('click', async () => {
+    button.disabled = true;
+    await signOut();
+    location.replace('login.html');
+  });
+}
+
+async function verifyServerAccess() {
+  try {
+    return await dbIsSuperadmin();
+  } catch {
+    return true;
+  }
+}
+
+// Devuelve null cuando ya reemplazó la página con el aviso de acceso.
+async function reportWriteError(error, fallback) {
+  if (PERMISSION_ERROR.test(String(error?.message ?? '')) && !(await verifyServerAccess())) {
+    accessNotice();
+    return null;
+  }
+  return friendlyError(error, fallback);
 }
 
 function renderNav() {
@@ -144,7 +184,8 @@ async function ensureMainCard() {
     });
     if (created) accounts.push(created);
   } catch (error) {
-    cardErrors.set(ctx.profile.id, friendlyError(error, 'No se pudo crear la tarjeta.'));
+    const message = await reportWriteError(error, 'No se pudo crear la tarjeta.');
+    if (message) cardErrors.set(ctx.profile.id, message);
   }
 }
 
@@ -158,7 +199,9 @@ async function ensureDevCards() {
       if (created) accounts.push(created);
       cardErrors.delete(profile.id);
     } catch (error) {
-      cardErrors.set(profile.id, friendlyError(error, 'No se pudo crear la tarjeta.'));
+      const message = await reportWriteError(error, 'No se pudo crear la tarjeta.');
+      if (!message) return failed;
+      cardErrors.set(profile.id, message);
       failed.push(profileName(profile));
     }
   }
@@ -451,7 +494,8 @@ async function handleCreateUser(event) {
     toast('Usuario creado.', { type: 'success' });
     await refresh();
   } catch (error) {
-    setError(nodes.userError, friendlyError(error, 'No se pudo crear el usuario.'));
+    const message = await reportWriteError(error, 'No se pudo crear el usuario.');
+    if (message) setError(nodes.userError, message);
   } finally {
     nodes.userSubmit.disabled = false;
     nodes.userSubmit.textContent = 'Crear usuario';
@@ -480,7 +524,8 @@ async function handleRoleChange(event) {
   } catch (error) {
     select.disabled = false;
     select.value = profile.role;
-    toast(friendlyError(error, 'No se pudo cambiar el rol.'), { type: 'error' });
+    const message = await reportWriteError(error, 'No se pudo cambiar el rol.');
+    if (message) toast(message, { type: 'error' });
   }
 }
 
@@ -523,7 +568,8 @@ async function saveUserEdits(profile, button) {
   } catch (error) {
     button.disabled = false;
     button.textContent = 'Guardar';
-    toast(friendlyError(error, 'No se pudo actualizar el usuario.'), { type: 'error' });
+    const message = await reportWriteError(error, 'No se pudo actualizar el usuario.');
+    if (message) toast(message, { type: 'error' });
   }
 }
 
@@ -537,7 +583,9 @@ async function createCard(profile, button) {
     await refresh();
     toast('Tarjeta creada.', { type: 'success' });
   } catch (error) {
-    cardErrors.set(profile.id, friendlyError(error, 'No se pudo crear la tarjeta.'));
+    const message = await reportWriteError(error, 'No se pudo crear la tarjeta.');
+    if (!message) return;
+    cardErrors.set(profile.id, message);
     button.disabled = false;
     button.textContent = 'Crear tarjeta';
     renderCards();
@@ -580,7 +628,8 @@ async function handleUserAction(event) {
       await refresh();
     } catch (error) {
       button.disabled = false;
-      toast(friendlyError(error, 'No se pudo cambiar la conexión.'), { type: 'error' });
+      const message = await reportWriteError(error, 'No se pudo cambiar la conexión.');
+      if (message) toast(message, { type: 'error' });
     }
     return;
   }
@@ -602,7 +651,8 @@ async function handleUserAction(event) {
       await refresh();
     } catch (error) {
       button.disabled = false;
-      toast(friendlyError(error, 'No se pudo eliminar el usuario.'), { type: 'error' });
+      const message = await reportWriteError(error, 'No se pudo eliminar el usuario.');
+      if (message) toast(message, { type: 'error' });
     }
   }
 }
@@ -636,7 +686,8 @@ async function saveAccountKey(account, input, button) {
     input.disabled = false;
     button.disabled = false;
     button.textContent = 'Guardar clave';
-    toast(friendlyError(error, 'No se pudo guardar la clave.'), { type: 'error' });
+    const message = await reportWriteError(error, 'No se pudo guardar la clave.');
+    if (message) toast(message, { type: 'error' });
   }
 }
 
@@ -686,7 +737,8 @@ async function loadReposForAccount(account) {
       { type: items.length ? 'success' : 'error' },
     );
   } catch (error) {
-    toast(friendlyError(error, 'No se pudieron cargar los repositorios.'), { type: 'error' });
+    const message = await reportWriteError(error, 'No se pudieron cargar los repositorios.');
+    if (message) toast(message, { type: 'error' });
   }
 }
 
@@ -709,7 +761,8 @@ async function handleLabelChange(event) {
   } catch (error) {
     input.disabled = false;
     input.value = account.label ?? '';
-    toast(friendlyError(error, 'No se pudo actualizar la tarjeta.'), { type: 'error' });
+    const message = await reportWriteError(error, 'No se pudo actualizar la tarjeta.');
+    if (message) toast(message, { type: 'error' });
   }
 }
 
@@ -728,7 +781,8 @@ async function handleGithubChange(event) {
   } catch (error) {
     input.disabled = false;
     input.value = account.github_login ?? '';
-    toast(friendlyError(error, 'No se pudo guardar la cuenta de repositorios.'), { type: 'error' });
+    const message = await reportWriteError(error, 'No se pudo guardar la cuenta de repositorios.');
+    if (message) toast(message, { type: 'error' });
   }
 }
 
@@ -747,7 +801,8 @@ async function handleRepoChange(event) {
   } catch (error) {
     select.disabled = false;
     select.value = account.default_repository ?? '';
-    toast(friendlyError(error, 'No se pudo guardar el repositorio.'), { type: 'error' });
+    const message = await reportWriteError(error, 'No se pudo guardar el repositorio.');
+    if (message) toast(message, { type: 'error' });
   }
 }
 
@@ -764,7 +819,8 @@ async function handleAutoChange(event) {
     await refresh();
   } catch (error) {
     input.checked = !next;
-    toast(friendlyError(error, 'No se pudo cambiar la publicación.'), { type: 'error' });
+    const message = await reportWriteError(error, 'No se pudo cambiar la publicación.');
+    if (message) toast(message, { type: 'error' });
   } finally {
     input.disabled = false;
   }
@@ -803,7 +859,8 @@ function bind() {
       await refresh();
       toast('Datos actualizados.', { type: 'success' });
     } catch (error) {
-      toast(friendlyError(error, 'No se pudo actualizar.'), { type: 'error' });
+      const message = await reportWriteError(error, 'No se pudo actualizar.');
+      if (message) toast(message, { type: 'error' });
     } finally {
       nodes.usersRefresh.disabled = false;
     }
@@ -838,6 +895,10 @@ async function boot() {
             <a class="btn btn-primary" href="index.html">Volver al chat</a>
           </div>
         </div>`;
+      return;
+    }
+    if (!(await verifyServerAccess())) {
+      accessNotice();
       return;
     }
     bind();

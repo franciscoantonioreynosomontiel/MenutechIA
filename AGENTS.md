@@ -278,6 +278,11 @@ Funciones clave:
   cuadrícula pinta una tarjeta por persona: la del superadmin (cuenta principal) y
   una por `dev` con su cuenta. `admin` y `monitor` tienen tarjeta sin cuenta y un
   aviso corto de que su rol no usa cuenta ni clave. La principal siempre existe.
+- Configuración comprueba `mt_is_superadmin()` al abrir. Si el servidor no
+  reconoce la sesión con acceso total, muestra un aviso con el correo de la sesión
+  y **Volver a entrar** en lugar del error genérico; si la comprobación no está
+  disponible, deja pasar la página. Cualquier escritura rechazada por permisos
+  repite esa comprobación antes de mostrar el mensaje.
 - Si la tarjeta de cuenta de un `dev` no se pudo crear, la tarjeta del usuario
   muestra el motivo y un botón **Crear tarjeta**; nunca se ocultan los campos en
   silencio. `ensureDevCards` reintenta en cada refresco y `newCard` reintenta una
