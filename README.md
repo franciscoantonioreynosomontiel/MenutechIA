@@ -10,8 +10,8 @@ asistente y lleva a cada rol a su interfaz.
 
 | Página | Para qué sirve |
 |---|---|
-| `docs/index.html` | Raíz: bienvenida con modelo 3D, póster 2D opcional, mensajes y botón **Comenzar**. Es lo primero que se abre en menutech.org. |
-| `docs/login.html` | Entrar con correo y contraseña. Se abre al pulsar **Comenzar** sin sesión. |
+| `docs/index.html` | Raíz: bienvenida con modelo 3D, póster 2D opcional, mensajes y botón **Comenzar**. Solo se muestra con sesión; sin sesión redirige al acceso. |
+| `docs/login.html` | Entrar con correo y contraseña. Es la primera pantalla cuando no hay sesión. |
 | `docs/bienvenida.html` | Redirección a `index.html` para enlaces antiguos. |
 | `docs/chat.html` | Chat con los paneles flotantes de **Objetivos** (izquierda) e **Ideas** (derecha). |
 | `docs/monitoreo.html` | Reporte para superadmin, admin y monitor. El superadmin aprueba o devuelve objetivos e ideas; admin y monitor solo miran. |
@@ -29,9 +29,8 @@ le devuelve datos ajenos.
   marcar su trabajo como enviado a revisión y proponer ideas en el panel derecho.
 - **Un admin** ve las cuentas de los devs, su espejo, los objetivos de cada dev y
   las ideas en `monitoreo.html`, sin crear ni aprobar objetivos.
-- **Un monitor** ve la bienvenida; **Comenzar** lo lleva al acceso si no tiene
-  sesión y, después de entrar, al reporte a página completa. No entra al chat ni
-  ve ideas.
+- **Un monitor** entra por el acceso, ve la bienvenida y **Comenzar** lo lleva al
+  reporte a página completa. No entra al chat ni ve ideas.
 - No hay registro público. Los usuarios se crean desde Configuración o desde
   Supabase Authentication.
 - Los roles solo se muestran en Configuración y solo para quien administra. Los
@@ -79,12 +78,12 @@ y el botón **Comenzar**. El primer mensaje siempre es
 `docs/assets/js/config.js` dentro de `welcome.messages`. No se usan emojis.
 `docs/login.html` es el acceso y `docs/bienvenida.html` redirige a la raíz.
 
+- Sin sesión, `index.html` redirige al acceso antes de mostrar la bienvenida. Tras
+  entrar, el acceso vuelve a `index.html`; la bienvenida aparece entonces y
+  **Comenzar** lleva a cada rol a su interfaz.
 - Un `dev` o un `admin` pasa al chat. Un superadmin sin cuenta principal pasa a
-  Configuración. El `monitor` también ve la bienvenida; sin sesión, **Comenzar** lo
-  lleva al acceso y, tras entrar, a `monitoreo.html`.
-- La bienvenida se ve sin sesión. Si no hay sesión, **Comenzar** lleva al acceso;
-  después del login, cada rol va a su interfaz. El modelo activo se lee de
-  `mt_models` con permiso público.
+  Configuración. El `monitor` pasa a `monitoreo.html`.
+- El modelo activo se lee de `mt_models` con permiso público.
 - El modelo se toma de `welcome.modelHighUrl`/`modelMediumUrl`/`modelLowUrl`, del
   modelo activo en `mt_models` o de `docs/assets/models/asistente.glb`.
 - La calidad se ajusta al equipo. En móvil, red lenta, poca memoria o pocos núcleos
@@ -302,14 +301,15 @@ service role. La función lo usa como respaldo. En local, ejecuta la función co
 
 ## Uso
 
-1. Abre menutech.org, mira la bienvenida y pulsa **Comenzar**. Si no tienes
-   sesión, entra con tu correo y contraseña.
+1. Abre menutech.org. Si no tienes sesión, entra con tu correo y contraseña. Verás
+   la bienvenida y, al pulsar **Comenzar**, irás a tu interfaz.
 2. El chat abre la cuenta que te corresponde. Quien administra puede cambiar entre
    todas; cada usuario solo tiene la suya.
 3. Elige el repositorio en la barra lateral. Se cargan todos los de esa cuenta de
    GitHub y el chat recuerda el último que usaste.
 4. Escribe el problema o la mejora. El agente trabaja y responde con un resumen
-   limpio, sin terminal ni rutas.
+   limpio, sin terminal ni rutas. Si la conversación estaba en pausa, se reanuda
+   automáticamente antes de enviar.
 5. Al terminar, el asistente pregunta si quieres preparar la propuesta de cambios.
    Quien administra puede activar el modo automático para publicar directo en la
    rama principal; es la única persona que puede hacerlo.

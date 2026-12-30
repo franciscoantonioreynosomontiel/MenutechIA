@@ -169,6 +169,15 @@ export function friendlyError(error, fallback = 'Ocurrió un error.') {
     }
     return 'No tienes permiso para esta acción.';
   }
+  if (/sandbox is paused|sandbox.*paused/i.test(message)) {
+    return 'La conversación estaba en pausa y no se pudo reanudar. Inicia una conversación nueva.';
+  }
+  if (/cannot be resumed|resume.*sandbox|sandbox.*resume|sandbox.*error/i.test(message)) {
+    return 'No se pudo reanudar esta conversación. Inicia una conversación nueva.';
+  }
+  if (/archived|sandbox.*(missing|not found)/i.test(message)) {
+    return 'Esta conversación ya no tiene un entorno activo. Inicia una conversación nueva.';
+  }
   if (/agent error|internal server error|bad gateway|service unavailable/i.test(message)) {
     return 'El asistente no pudo completar la tarea. Revisa el saldo de la cuenta y su conexión.';
   }
@@ -947,6 +956,10 @@ export class OhClient {
       method: 'POST',
       body: { role: 'user', content: [{ type: 'text', text }], run: true },
     });
+  }
+
+  resumeSandbox(id) {
+    return this.request(`/api/v1/sandboxes/${encodeURIComponent(id)}/resume`, { method: 'POST' });
   }
 
   deleteConversation(id) {

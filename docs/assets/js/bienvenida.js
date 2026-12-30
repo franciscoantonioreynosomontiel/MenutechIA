@@ -375,6 +375,17 @@ async function destinationFor(profile) {
 }
 
 async function boot() {
+  let ctx = null;
+  try {
+    ctx = await getAuthContext();
+  } catch {
+    ctx = null;
+  }
+  if (!ctx) {
+    location.replace('login.html');
+    return;
+  }
+
   nodes.bubble.addEventListener('click', advance);
   nodes.bubble.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -383,29 +394,17 @@ async function boot() {
   });
   showMessage(0);
 
-  let ctx = null;
-  try {
-    ctx = await getAuthContext();
-  } catch {
-    ctx = null;
-  }
-
-  if (ctx) {
-    nodes.user.textContent = ctx.profile.display_name || ctx.profile.email || '';
-    nodes.logout.classList.remove('hidden');
-    nodes.logout.addEventListener('click', async () => {
-      try {
-        await signOut();
-      } finally {
-        location.replace('index.html');
-      }
-    });
-    destination = await destinationFor(ctx.profile);
-  } else {
-    nodes.user.textContent = '';
-    nodes.logout.classList.add('hidden');
-    destination = 'login.html';
-  }
+  nodes.user.textContent = ctx.profile.display_name || ctx.profile.email || '';
+  nodes.logout.classList.remove('hidden');
+  nodes.logout.addEventListener('click', async () => {
+    try {
+      await signOut();
+    } finally {
+      location.replace('index.html');
+    }
+  });
+  destination = await destinationFor(ctx.profile);
+  document.body.classList.remove('is-checking');
 
   nodes.start.disabled = false;
   nodes.start.addEventListener('click', () => {

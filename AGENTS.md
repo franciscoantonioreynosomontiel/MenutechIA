@@ -30,9 +30,9 @@ rol en Configuración y solo para el superadmin**. Reglas visibles:
 - Un perfil `admin` ve las cuentas de `dev`, su espejo, los objetivos de cada dev
   en pestañas del panel y la página de revisión en modo lectura, incluidas las
   ideas, sin poder usar cuentas, obtener claves ni cambiar estados.
-- `monitor` ve la bienvenida; **Comenzar** lo lleva al login si no tiene sesión y,
-  tras entrar, a `monitoreo.html`. No ve chats, cuentas, claves ni ideas. En el
-  reporte solo mira, no aprueba.
+- `monitor` entra por el login, ve la bienvenida y **Comenzar** lo lleva a
+  `monitoreo.html`. No ve chats, cuentas, claves ni ideas. En el reporte solo mira,
+  no aprueba.
 - Todos los perfiles activos excepto `monitor` pueden proponer ideas. Solo el
   superadmin crea objetivos en Configuración y aprueba o devuelve objetivos e
   ideas en `monitoreo.html`.
@@ -149,10 +149,12 @@ Funciones clave:
 
 ## Flujo
 
-1. `index.html` es la bienvenida y se ve en cada entrada a menutech.org, con o sin
-   sesión. **Comenzar** lleva a `login.html` si no hay sesión. Con sesión lleva al
-   `chat.html`; si el superadmin no tiene cuenta principal, a Configuración; si el
-   perfil es `monitor`, a `monitoreo.html`. `bienvenida.html` redirige a la raíz.
+1. La entrada a menutech.org pide sesión primero: si no hay sesión, `index.html`
+   redirige a `login.html` antes de mostrar la bienvenida. Tras entrar, `login.html`
+   vuelve a `index.html`; la bienvenida aparece entonces con el botón **Comenzar**.
+   **Comenzar** lleva al `chat.html`; si el superadmin no tiene cuenta principal, a
+   Configuración; si el perfil es `monitor`, a `monitoreo.html`. `bienvenida.html`
+   redirige a la raíz.
 2. `chat.html` asegura el perfil y carga solo las cuentas visibles por RLS.
 3. Al abrir una cuenta usable, pide la clave a `mt_account_key` con un cargador
    cacheado. El chat abre siempre la cuenta principal del superadmin (etiqueta con
@@ -187,20 +189,24 @@ Funciones clave:
    a que se refresque la página para pintar los mensajes del asistente. Solo el
    superadmin ve el botón **Eliminar** de cada conversación; un dev no puede borrar
    filas del espejo (`012_menutech_delete_conversations.sql`).
-9. `chat.html` monta `panels.js`: pestaña vertical **Objetivos** a la izquierda y
+9. Si al enviar un mensaje el entorno de la conversación está en pausa, el chat
+   llama a `POST /api/v1/sandboxes/{id}/resume`, espera a que vuelva a estar activo
+   y reintenta el envío. Si el entorno ya no existe, pide iniciar una conversación
+   nueva.
+10. `chat.html` monta `panels.js`: pestaña vertical **Objetivos** a la izquierda y
    **Ideas** a la derecha. Los paneles flotan sobre el chat sin moverlo y solo se
    abre uno a la vez. No hay contadores, resúmenes ni párrafos explicativos.
-10. El superadmin escribe el objetivo en Configuración, elige devs con chips y
+11. El superadmin escribe el objetivo en Configuración, elige devs con chips y
     puede añadir un enlace de repositorio opcional. Cada dev ve solo sus objetivos
     en el panel y pulsa **Enviar a revisión**. En `monitoreo.html` el superadmin
     **Aprueba** o **Devuelve** cada objetivo; al aprobar, el título se tacha.
     Superadmin y admin cambian de dev con pestañas en el panel y en la revisión.
-11. Cualquier perfil activo excepto `monitor` escribe ideas en el panel derecho.
+12. Cualquier perfil activo excepto `monitor` escribe ideas en el panel derecho.
     Cada idea muestra autor y fecha; el filtro superior permite ver las de una
     persona. En `monitoreo.html` el superadmin aprueba una idea (crea el objetivo,
     con repositorio y devs) o la descarta. El autor puede borrar la suya mientras
     siga `nueva`.
-12. Los paneles refrescan cada 20 s en el chat y cada 10 s en el reporte, y
+13. Los paneles refrescan cada 20 s en el chat y cada 10 s en el reporte, y
     también al volver a la pestaña. No repintan si los datos no cambiaron.
     `monitoreo.html` usa el mismo panel en modo reporte: muestra una línea por
     inicio/cierre de sesión y por cambio de objetivo, con nombre, acción, fecha y
@@ -210,7 +216,7 @@ Funciones clave:
 
 ## Bienvenida y modelo 3D
 
-- `bienvenida.html` muestra un `model-viewer` en el centro, un globo de texto
+- `index.html` muestra un `model-viewer` en el centro, un globo de texto
   encima y el botón **Comenzar** debajo. El primer mensaje es siempre
   `Bienvenido al departamento de sistemas.`; los siguientes salen de
   `CONFIG.welcome.messages`. El globo se puede pulsar o activar con Enter/Espacio
@@ -310,10 +316,11 @@ Funciones clave:
   cuenta. `default_repository` es solo el valor inicial opcional.
 - No usar `user_metadata` para autorizar; el rol vive en `mt_profiles`.
 - No dar a `admin` ni a `monitor` acceso a `mt_account_key`.
-- La raíz de menutech.org es la bienvenida y se ve siempre. **Comenzar** lleva a
-  `login.html` sin sesión. Con sesión, el destino es chat para dev/admin,
-  Configuración para un superadmin sin cuenta y `monitoreo.html` para monitor. El
-  primer mensaje del globo es fijo y siempre va primero; no añadir emojis.
+- La raíz de menutech.org exige sesión: sin sesión redirige a `login.html` y no
+  muestra la bienvenida. Tras entrar, `login.html` vuelve a la bienvenida y
+  **Comenzar** decide el destino: chat para dev/admin, Configuración para un
+  superadmin sin cuenta y `monitoreo.html` para monitor. El primer mensaje del globo
+  es fijo y siempre va primero; no añadir emojis.
 - El póster 2D es opcional y se muestra mientras carga el 3D. No hay personaje por
   defecto: solo aparece la imagen que el superadmin suba en Configuración, guardada
   en `mt_models.poster_url`. En equipos muy limitados no se carga el 3D solo: se
@@ -340,9 +347,9 @@ Funciones clave:
   `docs/`; si se necesitan subidas firmadas, van en una Edge Function.
 - `sw.js` solo cachea el visor, el decodificador, los modelos y el póster. No
   cachear HTML, respuestas de Auth ni datos de objetivos.
-- `monitor` no entra al chat ni ve cuentas, claves o ideas. Ve la bienvenida y,
-  sin sesión, **Comenzar** lo lleva al login. Si se abre `chat.html`, el chat lo
-  redirige a `monitoreo.html`.
+- `monitor` no entra al chat ni ve cuentas, claves o ideas. Entra por el login, ve
+  la bienvenida y **Comenzar** lo lleva a `monitoreo.html`. Si se abre `chat.html`,
+  el chat lo redirige a `monitoreo.html`.
 - Solo el superadmin crea objetivos en Configuración, los asigna y aprueba o
   devuelve en `monitoreo.html`. Un dev solo puede cambiar el estado de su propia
   asignación entre `pendiente` y `en_revision`; nunca puede aprobarse.
@@ -439,7 +446,8 @@ servidor local que simula Supabase y OpenHands:
 - Chat: el selector muestra el nombre de la persona (no `dev1`) y solo cuentas de
   perfiles activos; el superadmin ve **Eliminar** en cada conversación y un dev no;
   la traza de actividad y el mensaje final aparecen sin recargar; la eliminación
-  llama a la API de la cuenta elegida y borra el espejo. Al cambiar de cuenta, las
+  llama a la API de la cuenta elegida y borra el espejo. Al enviar a una conversación
+  con el entorno en pausa, se reanuda y se reintenta una vez. Al cambiar de cuenta, las
   peticiones usan la clave nueva y una respuesta atrasada de la cuenta anterior no
   pinta nada en la nueva. La conversación nueva incluye el `git_provider_id` de la
   conexión lista de esa cuenta y se detiene con un aviso si necesita reconectarse.
@@ -466,11 +474,11 @@ servidor local que simula Supabase y OpenHands:
   existen `#account-key`, `#account-slug` ni `#account-repo`; que sí existen
   `#user-role`, el selector de rol en cada fila de usuario y `#repo-select` en el
   chat; y que no hay desbordamiento horizontal en móvil.
-- Bienvenida: la raíz muestra la bienvenida con o sin sesión y pide el modelo
-  activo de `mt_models`, muestra el póster elegido si existe, el primer mensaje fijo y
-  el botón **Comenzar** grande. Sin sesión, **Comenzar** lleva a `login.html`; con
-  sesión, monitor va a `monitoreo.html`, superadmin sin cuenta a Configuración y
-  dev/admin a `chat.html`. Se prueba la selección de calidad (alta/media/baja y móvil), el
+- Bienvenida: sin sesión la raíz redirige a `login.html`; tras entrar, la
+  bienvenida pide el modelo activo de `mt_models`, muestra el póster elegido si
+  existe, el primer mensaje fijo y el botón **Comenzar** grande. Con sesión, monitor
+  va a `monitoreo.html`, superadmin sin cuenta a Configuración y dev/admin a
+  `chat.html`. Se prueba la selección de calidad (alta/media/baja y móvil), el
   póster guardado en Configuración, el modo de equipo muy limitado (póster y
   **Ver en 3D** sin cargar el modelo solo), service worker, sin desbordamiento en
   móvil y rotación sin zoom.

@@ -3,9 +3,6 @@ import {
   friendlyError,
   getAuthContext,
   getSession,
-  isMonitor,
-  isSuperadmin,
-  loadAccounts,
   logActivity,
   signIn,
 } from './core.js';
@@ -35,17 +32,6 @@ function setBusy(busy) {
   nodes.password.disabled = busy;
 }
 
-async function destinationFor(ctx) {
-  if (isMonitor(ctx.profile)) return 'monitoreo.html';
-  if (!isSuperadmin(ctx.profile)) return 'chat.html';
-  try {
-    const accounts = await loadAccounts();
-    return accounts.some((account) => account.owner_id === ctx.profile.id) ? 'chat.html' : 'configuracion.html';
-  } catch {
-    return 'chat.html';
-  }
-}
-
 async function boot() {
   if (!AUTH) {
     showError('Falta configurar la conexión interna.');
@@ -58,7 +44,7 @@ async function boot() {
     if (session) {
       const ctx = await getAuthContext();
       if (ctx) {
-        location.replace(await destinationFor(ctx));
+        location.replace('index.html');
         return;
       }
     }
@@ -76,7 +62,7 @@ nodes.form.addEventListener('submit', async (event) => {
     const ctx = await getAuthContext();
     if (!ctx) throw new Error('No se pudo abrir la sesión.');
     await logActivity('sesion', 'Inició sesión');
-    location.replace(await destinationFor(ctx));
+    location.replace('index.html');
   } catch (error) {
     showError(friendlyError(error, 'No se pudo entrar.'));
     nodes.password.value = '';
