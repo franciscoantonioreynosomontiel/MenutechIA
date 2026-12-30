@@ -347,6 +347,8 @@ Funciones clave:
   interfaz. La única excepción es el selector de rol de Configuración, visible solo
   para el superadmin. La cuenta se muestra por `label`; el nombre del repositorio
   sí aparece en el selector del chat.
+- El selector de cuentas del superadmin colapsa las cuentas que muestran el mismo
+  nombre visible, para no repetir tarjetas duplicadas.
 - El chat muestra todos los repositorios de la cuenta y recuerda el último por
   cuenta. `default_repository` es solo el valor inicial opcional.
 - No usar `user_metadata` para autorizar; el rol vive en `mt_profiles`.
