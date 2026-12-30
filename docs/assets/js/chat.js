@@ -985,7 +985,9 @@ async function sendMessageWithResume(client, conversationId, text, conversation,
       if (!sandboxState) throw error;
       let current = conversation;
       if (!current?.sandbox_id) {
-        current = await refreshConversation(client, conversationId, epoch, accountId);
+        const fromMessage = String(error?.message || '').match(/sandboxes\/([A-Za-z0-9_-]+)\/resume/);
+        if (fromMessage) current = { ...current, sandbox_id: fromMessage[1] };
+        else current = await refreshConversation(client, conversationId, epoch, accountId);
       }
       if (sandboxState === 'paused') {
         if (!current?.sandbox_id || typeof client.resumeSandbox !== 'function') throw error;
