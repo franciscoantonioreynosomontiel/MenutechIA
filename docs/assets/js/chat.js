@@ -57,6 +57,7 @@ const state = {
   pollStale: 0,
   pollErrors: 0,
   liveRun: false,
+  liveStartedAt: 0,
   latestActivity: null,
   status: null,
   syncTimer: null,
@@ -618,7 +619,11 @@ async function openConversation(id, { live = false } = {}) {
     if (!conversation?.id) throw new Error('Conversación no encontrada.');
     state.conversation = conversation;
     state.syncedEvents.clear();
+    const pending = live
+      ? [...state.events.values()].filter((event) => String(event.id ?? '').startsWith('local-'))
+      : [];
     state.events.clear();
+    for (const event of pending) state.events.set(event.id, event);
     rememberConversation(conversation);
     if (conversation.selected_repository) {
       state.repo = conversation.selected_repository;
@@ -631,6 +636,7 @@ async function openConversation(id, { live = false } = {}) {
     if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     mergeEvents(events?.items);
     state.liveRun = live || RUNNING.has(conversation.execution_status);
+    state.liveStartedAt = state.liveRun ? Date.now() : 0;
     renderHistory();
     renderEvents();
     updateComposer();
@@ -696,10 +702,30 @@ function stopPolling() {
   state.pollBusy = false;
 }
 
+function addLocalUserMessage(text) {
+  const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  state.events.set(id, {
+    id,
+    kind: 'MessageEvent',
+    source: 'user',
+    llm_message: { role: 'user', content: [{ type: 'text', text }] },
+    timestamp: new Date().toISOString(),
+  });
+  return id;
+}
+
 function mergeEvents(items) {
   let added = 0;
   for (const event of items ?? []) {
     if (!event?.id || state.events.has(event.id)) continue;
+    const message = visibleMessage(event);
+    if (message?.role === 'user') {
+      for (const [key, existing] of state.events) {
+        if (!key.startsWith('local-')) continue;
+        const local = visibleMessage(existing);
+        if (local?.role === 'user' && local.text === message.text) state.events.delete(key);
+      }
+    }
     state.events.set(event.id, event);
     added += 1;
   }
@@ -731,6 +757,7 @@ async function pollConversation() {
   if (!state.conversation?.id || isReadonly() || !state.client) {
     stopPolling();
     state.liveRun = false;
+    state.liveStartedAt = 0;
     return;
   }
 
@@ -739,42 +766,65 @@ async function pollConversation() {
   const client = state.client;
   state.pollBusy = true;
   try {
-    const items = await client.getConversation(conversationId);
+    const [conversationResult, eventsResult] = await Promise.allSettled([
+      client.getConversation(conversationId),
+      client.searchEvents(conversationId),
+    ]);
     if (epoch !== applyEpoch || state.conversation?.id !== conversationId) {
       state.pollBusy = false;
       return;
-    }
-    const fresh = Array.isArray(items) ? items[0] : items?.items?.[0] ?? items;
-    if (fresh) {
-      state.conversation = { ...state.conversation, ...fresh };
-      renderHeader();
-      updateComposer();
     }
 
-    const events = await client.searchEvents(conversationId);
-    if (epoch !== applyEpoch || state.conversation?.id !== conversationId) {
-      state.pollBusy = false;
-      return;
+    if (conversationResult.status === 'fulfilled') {
+      const items = conversationResult.value;
+      const fresh = Array.isArray(items) ? items[0] : items?.items?.[0] ?? items;
+      if (fresh) {
+        state.conversation = { ...state.conversation, ...fresh };
+        renderHeader();
+        updateComposer();
+      }
     }
-    const added = mergeEvents(events?.items);
-    if (added) renderEvents();
+
+    let added = 0;
+    if (eventsResult.status === 'fulfilled') {
+      added = mergeEvents(eventsResult.value?.items);
+      if (added) renderEvents();
+    }
+
+    if (conversationResult.status === 'rejected' && eventsResult.status === 'rejected') {
+      throw conversationResult.reason ?? eventsResult.reason;
+    }
 
     const status = state.conversation?.execution_status;
-    const running = RUNNING.has(status) || status === 'starting' || state.sending || state.starting;
+    const active =
+      RUNNING.has(status) || status === 'starting' || state.sending || state.starting;
     const answered = hasAssistantReply();
+    const failed = status === 'error' || status === 'stuck';
 
-    if (!running && !added) state.pollStale += 1;
+    if (!active && !added) state.pollStale += 1;
     else state.pollStale = 0;
 
-    // La conversación puede marcar "terminada" un instante antes de que el
-    // último mensaje esté disponible. Se sigue sondeando un poco después.
+    const timedOut =
+      state.liveRun &&
+      state.liveStartedAt > 0 &&
+      Date.now() - state.liveStartedAt > 10 * 60 * 1000;
+
+    // Mientras el usuario espera una respuesta, el sondeo no se detiene por
+    // unos segundos sin eventos: el entorno puede tardar en arrancar.
     const finished =
-      !running &&
-      ((answered && state.pollStale >= 2) || (!answered && state.pollStale >= 8));
+      !active &&
+      (failed
+        ? state.pollStale >= 3
+        : answered
+          ? state.pollStale >= 4
+          : !state.liveRun
+            ? state.pollStale >= 8
+            : timedOut);
 
     if (finished) {
       stopPolling();
       state.liveRun = false;
+      state.liveStartedAt = 0;
       state.latestActivity = null;
       renderEvents();
       updateComposer();
@@ -785,20 +835,21 @@ async function pollConversation() {
 
     state.pollErrors = 0;
     state.pollBusy = false;
-    schedulePoll(running || added ? 1200 : 2500);
+    schedulePoll(active || state.liveRun ? 700 : 2500);
   } catch (error) {
     state.pollBusy = false;
     state.pollErrors += 1;
     if (state.pollErrors >= 4) {
       stopPolling();
       state.liveRun = false;
+      state.liveStartedAt = 0;
       state.latestActivity = null;
       renderEvents();
       updateComposer();
       toast(friendlyError(error, 'No se pudo actualizar la conversación.'), { type: 'error' });
       return;
     }
-    schedulePoll(2500);
+    schedulePoll(state.liveRun ? 1000 : 2500);
   }
 }
 
@@ -828,7 +879,7 @@ async function waitForConversation(client, taskId, epoch, accountId) {
     setStatus(task?.status === 'READY' ? 'idle' : 'running', START_LABELS[task?.status] ?? task?.status);
     if (task?.status === 'READY' && task.app_conversation_id) return task.app_conversation_id;
     if (task?.status === 'ERROR') throw new Error(task.detail ?? 'No se pudo empezar la conversación.');
-    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   throw new Error('La preparación tardó demasiado. Inténtalo de nuevo.');
 }
@@ -891,19 +942,13 @@ async function startNewConversation(text) {
   state.starting = true;
   state.sending = false;
   state.liveRun = true;
+  state.liveStartedAt = Date.now();
   state.latestActivity = null;
   state.pollStale = 0;
   state.events.clear();
   state.syncedEvents.clear();
 
-  const localId = `local-${Date.now()}`;
-  state.events.set(localId, {
-    id: localId,
-    kind: 'MessageEvent',
-    source: 'user',
-    llm_message: { role: 'user', content: [{ type: 'text', text }] },
-    timestamp: new Date().toISOString(),
-  });
+  addLocalUserMessage(text);
   state.conversation = {
     id: null,
     title: text.slice(0, 80),
@@ -1031,23 +1076,29 @@ async function sendText(text) {
   const conversationId = state.conversation.id;
   const client = state.client;
   const previous = state.conversation.execution_status;
+  const localId = addLocalUserMessage(text);
   state.sending = true;
   state.liveRun = true;
+  state.liveStartedAt = Date.now();
   state.latestActivity = null;
   state.pollStale = 0;
   state.conversation.execution_status = 'running';
   renderHeader();
+  renderEvents();
   updateComposer();
 
   try {
     await sendMessageWithResume(client, conversationId, text, state.conversation, epoch, accountId);
   } catch (error) {
     if (epoch !== applyEpoch || state.account?.id !== accountId) return;
+    state.events.delete(localId);
     state.conversation.execution_status = previous ?? 'idle';
     state.liveRun = false;
+    state.liveStartedAt = 0;
     toast(friendlyError(error, 'No se pudo enviar el mensaje.'), { type: 'error' });
     setStatus('error', friendlyError(error, 'No se pudo enviar el mensaje.'));
     state.sending = false;
+    renderEvents();
     updateComposer();
     return;
   }
@@ -1111,6 +1162,7 @@ function newConversation() {
   state.starting = false;
   state.sending = false;
   state.liveRun = false;
+  state.liveStartedAt = 0;
   state.latestActivity = null;
   state.pollStale = 0;
   state.pollErrors = 0;
@@ -1194,6 +1246,7 @@ async function applyAccount(account) {
   state.starting = false;
   state.sending = false;
   state.liveRun = false;
+  state.liveStartedAt = 0;
   state.latestActivity = null;
   state.pollStale = 0;
   state.pollErrors = 0;

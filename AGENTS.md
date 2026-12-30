@@ -409,9 +409,12 @@ Funciones clave:
   terminal, comandos, salidas, bloques de código ni rutas absolutas. Al terminar,
   el mensaje final del asistente reemplaza la traza.
 - El chat no debe esperar a un refresco para mostrar mensajes o actividad. El
-  sondeo sigue al menos dos ciclos después de que la conversación deje de estar en
-  marcha, porque la plataforma puede marcar el final un instante antes de publicar
-  el último evento.
+  mensaje del usuario se pinta al instante, antes de que responda la API, y se
+  sustituye por el evento real cuando llega. Mientras hay una ejecución en curso,
+  el sondeo consulta conversación y eventos en paralelo cada 700 ms y no se detiene
+  por unos segundos sin eventos: el entorno puede tardar en arrancar. Solo termina
+  cuando hay respuesta y la conversación dejó de estar en marcha, o tras 10
+  minutos. Al abrir una conversación en marcha también se sondea sin refrescar.
 - Solo el superadmin puede eliminar conversaciones desde el chat. La interfaz
   borra la conversación de la API con la clave de la cuenta y su espejo con las
   políticas de `mt_conversations` y `mt_messages`; un dev nunca ve esa acción y la
