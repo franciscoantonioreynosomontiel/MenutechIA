@@ -122,16 +122,16 @@ Funciones clave:
 6. El navegador del usuario sincroniza un espejo limpio de mensajes para que el
    perfil `admin` vea la actividad sin recibir la clave.
 7. Configuración es una sola página con el alta de usuarios arriba (nombre, correo,
-   contraseña y rol) y una cuadrícula de tarjetas compactas debajo, una por persona.
-   Solo la ve el superadmin. Al crear un `dev` aparece su tarjeta con la cuenta; el
-   superadmin completa ahí la cuenta de repositorios, la clave, el repositorio por
-   defecto y el modo automático, y desde el pie cambia el rol, edita nombre, correo
-   o contraseña, desconecta/reconecta y elimina. La tarjeta principal del superadmin
-   se marca con una etiqueta y no se puede desasignar. La clave se pega en la
-   tarjeta y se guarda con `mt_set_secret`; no hay SQL visible. Al crear la cuenta
-   no se envía correo: la Edge Function la confirma con `email_confirm: true`.
-   Eliminar un `dev` borra primero su tarjeta de cuenta (con su historial) y luego
-   el usuario, tras confirmarlo.
+   contraseña y rol) y una cuadrícula de tarjetas debajo, dos por fila (360-520 px),
+   una por persona. Solo la ve el superadmin. Al crear un `dev` aparece su tarjeta
+   con la cuenta; el superadmin completa ahí la cuenta de repositorios, la clave, el
+   repositorio por defecto y el modo automático, y desde el pie cambia el rol, edita
+   nombre, correo o contraseña, desconecta/reconecta y elimina. La tarjeta principal
+   del superadmin se marca con una etiqueta y no se puede desasignar. La clave se
+   pega en la tarjeta y se guarda con `mt_set_secret`; no hay SQL visible. Al crear
+   la cuenta no se envía correo: la Edge Function la confirma con
+   `email_confirm: true`. Eliminar un `dev` borra primero su tarjeta de cuenta (con
+   su historial) y luego el usuario, tras confirmarlo.
 8. El chat no tiene botones de PR ni de main. El asistente trabaja, resume y
    pregunta en la conversación si se quiere preparar la propuesta de cambios. El
    modo automático añade `system_message_suffix` para push directo a la rama
@@ -207,8 +207,12 @@ Funciones clave:
   sí son válidas.
 - Configuración es privada del superadmin. No mostrar su enlace a nadie más. La
   cuadrícula pinta una tarjeta por persona: la del superadmin (cuenta principal) y
-  una por `dev` con su cuenta. `admin` y `monitor` tienen tarjeta sin cuenta porque
-  nunca usan claves. La principal siempre existe.
+  una por `dev` con su cuenta. `admin` y `monitor` tienen tarjeta sin cuenta y un
+  aviso corto de que su rol no usa cuenta ni clave. La principal siempre existe.
+- Si la tarjeta de cuenta de un `dev` no se pudo crear, la tarjeta del usuario
+  muestra el motivo y un botón **Crear tarjeta**; nunca se ocultan los campos en
+  silencio. `ensureDevCards` reintenta en cada refresco y `newCard` reintenta una
+  vez con sufijo aleatorio si choca un `slug` o un nombre de secreto.
 - La seguridad de objetivos e ideas está en RLS y en `mt_guard_assignee_changes`;
   no confiar en ocultar botones en el HTML.
 - No tocar tablas existentes del proyecto Supabase. Todo lo nuevo usa `mt_`.
@@ -253,8 +257,10 @@ servidor local que simula Supabase y OpenHands:
   pestañas de devs sin acciones; monitor ve el panel completo con fechas y estado
   de conexión, sin chat ni ideas; ideas con autor y filtro; móvil sin
   desbordamiento horizontal. Configuración muestra solo la tarjeta principal
-  cuando no hay devs y una tarjeta compacta por persona cuando existen, sin ocupar
-  toda la fila; la de `admin`/`monitor` no pinta cuenta.
+  cuando no hay devs y una tarjeta por persona cuando existen, dos por fila de
+  465 px; la de `admin`/`monitor` no pinta cuenta. Con la inserción de cuentas
+  bloqueada, la tarjeta muestra el motivo y **Crear tarjeta** vuelve a crear la
+  cuenta al desbloquearla.
 - La base se prueba con PostgreSQL real y stubs de `auth`/`vault`: RLS por rol,
   `mt_create_objective`, transiciones de estado, eventos y borrado. El script vive
   en `/tmp/mtpgt` (no se versiona) y debe terminar con `ALL TESTS PASSED`.

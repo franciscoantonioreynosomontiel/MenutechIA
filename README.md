@@ -105,7 +105,8 @@ entrar con la contraseña que escribas.
 Roles disponibles: `dev` (usa el chat con su cuenta y ve sus objetivos), `monitor`
 (solo el panel de objetivos), `admin` (solo lectura de cuentas de devs/monitores y
 objetivos) y `superadmin` (acceso total, no se asigna desde la interfaz). Al crear
-un `dev` aparece su tarjeta con la cuenta para completar la clave y el repositorio.
+un `dev` aparece su tarjeta (dos por fila) con la cuenta para completar la clave y el
+repositorio.
 Cada tarjeta reúne los datos de la persona, su cuenta de repositorios, su clave, su
 repositorio por defecto y sus acciones: cambiar rol, editar nombre, correo o
 contraseña, desconectar/reconectar y eliminar. Al eliminar un `dev` se borran
