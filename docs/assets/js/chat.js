@@ -5,10 +5,13 @@ import {
   START_LABELS,
   SYNC_DELAY,
   accountLabel,
+  agentActivity,
   cleanBrandText,
   canUseAccount,
+  confirmAction,
   conversationStatus,
   createKeyLoader,
+  dbDeleteMirrorConversation,
   dbLoadMirrorHistory,
   dbLoadMirrorMessages,
   dbUpsertConversation,
@@ -23,6 +26,7 @@ import {
   isMonitor,
   isSuperadmin,
   loadAccounts,
+  loadProfiles,
   relativeTime,
   renderMarkdown,
   signOut,
@@ -41,12 +45,18 @@ const state = {
   keyReady: false,
   repo: null,
   reposByAccount: new Map(),
+  profiles: [],
   history: [],
   conversation: null,
   events: new Map(),
   starting: false,
   sending: false,
-  polling: null,
+  pollTimer: null,
+  pollBusy: false,
+  pollStale: 0,
+  pollErrors: 0,
+  liveRun: false,
+  latestActivity: null,
   status: null,
   syncTimer: null,
   syncing: false,
@@ -89,7 +99,7 @@ function isReadonly() {
 }
 
 function isBusy() {
-  return state.starting || state.sending || RUNNING.has(state.conversation?.execution_status);
+  return state.starting || state.sending || state.liveRun || RUNNING.has(state.conversation?.execution_status);
 }
 
 function setStatus(status, detail = '') {
@@ -109,10 +119,7 @@ function resizePrompt() {
 }
 
 function renderAccountSelector() {
-  const show =
-    isSuperadmin(state.ctx?.profile) ||
-    isAdmin(state.ctx?.profile) ||
-    state.accounts.length > 1;
+  const show = state.accounts.length > 1;
   nodes.accountBox.classList.toggle('hidden', !show);
   nodes.accountSelect.innerHTML = '';
   for (const account of state.accounts) {
@@ -125,8 +132,29 @@ function renderAccountSelector() {
   if (state.account) nodes.accountSelect.value = state.account.id;
 }
 
+function profileForAccount(account) {
+  return state.profiles.find((profile) => profile.id === account?.owner_id) ?? null;
+}
+
+// El nombre visible de una cuenta de otra persona es su nombre de perfil, no la
+// etiqueta interna (por ejemplo, "dev1"). La cuenta propia conserva la etiqueta
+// editable en Configuración, salvo cuando todavía es la genérica "Principal".
 function accountName(account) {
-  return cleanBrandText(account?.label || accountLabel(account));
+  const owner = profileForAccount(account);
+  const label = cleanBrandText(account?.label ?? '');
+  const generic = !label || /^principal$/i.test(label) || /^dev\s*\d*$/i.test(label);
+  if (owner && owner.id !== state.ctx?.profile?.id) {
+    return cleanBrandText(owner.display_name || owner.email || label || 'Cuenta');
+  }
+  if (owner && generic) return cleanBrandText(owner.display_name || owner.email || label || 'Cuenta');
+  return label || cleanBrandText(owner?.display_name || accountLabel(account));
+}
+
+function allowedAccount(account, profiles) {
+  if (!account || account.is_active === false) return false;
+  const owner = profiles.find((profile) => profile.id === account.owner_id);
+  if (!owner || owner.is_active === false) return false;
+  return owner.role === 'superadmin' || owner.role === 'dev';
 }
 
 function mainAccount() {
@@ -141,6 +169,21 @@ function mainAccount() {
 
 function repoName(repo) {
   return repo?.name || String(repo?.full_name ?? '').split('/').pop() || 'Repositorio';
+}
+
+// El proveedor forma parte del repositorio elegido. Enviarlo explícitamente
+// evita que la conversación arranque con otra conexión del mismo tipo.
+function repoProvider(repository = state.repo, account = state.account, fallback = null) {
+  if (!repository) return null;
+  const repos = account ? state.reposByAccount.get(account.id) ?? [] : [];
+  const match = repos.find((repo) => repo.full_name === repository);
+  return match?.git_provider ?? fallback ?? 'github';
+}
+
+function repoBranch(repository = state.repo, account = state.account) {
+  if (!repository) return null;
+  const repos = account ? state.reposByAccount.get(account.id) ?? [] : [];
+  return repos.find((repo) => repo.full_name === repository)?.main_branch ?? null;
 }
 
 function repoOptions(repos, current) {
@@ -169,14 +212,15 @@ function renderRepoSelector() {
 
 async function loadRepositories(epoch) {
   const account = state.account;
-  if (!account || !state.client || !state.keyReady) {
+  const client = state.client;
+  if (!account || !client || !state.keyReady) {
     renderRepoSelector();
     return;
   }
   let repos = state.reposByAccount.get(account.id);
   if (!repos) {
     try {
-      const data = await state.client.gitRepositories();
+      const data = await client.gitRepositories();
       repos = data?.items ?? [];
       state.reposByAccount.set(account.id, repos);
     } catch (error) {
@@ -208,10 +252,7 @@ function renderHeader() {
   const title = cleanBrandText(conversation?.title || '');
   nodes.title.textContent = title;
   document.title = title || 'Chat · MenutechIA';
-  const showAccountBox =
-    isSuperadmin(state.ctx?.profile) ||
-    isAdmin(state.ctx?.profile) ||
-    state.accounts.length > 1;
+  const showAccountBox = state.accounts.length > 1;
   nodes.accountPill.classList.toggle('hidden', !state.account || showAccountBox);
   nodes.accountPill.textContent = state.account ? accountName(state.account) : '';
   nodes.readonlyBadge.classList.toggle('hidden', !isReadonly());
@@ -230,6 +271,16 @@ function preferredAccountId() {
   return state.accounts.find((account) => account.owner_id === profile.id)?.id ?? null;
 }
 
+function canDeleteHistory() {
+  return (
+    isSuperadmin(state.ctx?.profile) &&
+    Boolean(state.account) &&
+    Boolean(state.client) &&
+    state.keyReady &&
+    !isReadonly()
+  );
+}
+
 function renderHistory() {
   nodes.list.innerHTML = '';
   if (!state.history.length) {
@@ -238,9 +289,11 @@ function renderHistory() {
     return;
   }
 
+  const deletable = canDeleteHistory();
   for (const item of state.history) {
     const active = state.conversation?.id === item.id ? 'active' : '';
     const meta = `${conversationStatus(item.execution_status)} · ${relativeTime(item.updated_at || item.created_at)}`;
+    const row = el('<div class="conv-row"></div>');
     const node = el(`
       <button class="conv-item ${active}" type="button" data-conv="${escapeHtml(item.id)}">
         <span class="title">${escapeHtml(cleanBrandText(item.title || 'Sin título'))}</span>
@@ -248,8 +301,74 @@ function renderHistory() {
       </button>
     `);
     node.addEventListener('click', () => openConversation(item.id));
-    nodes.list.append(node);
+    row.append(node);
+    if (deletable) {
+      const remove = el(`
+        <button class="conv-delete" type="button" data-delete="${escapeHtml(item.id)}"
+          aria-label="Eliminar conversación" title="Eliminar conversación">Eliminar</button>
+      `);
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteHistoryItem(item.id, remove);
+      });
+      row.append(remove);
+    }
+    nodes.list.append(row);
   }
+}
+
+async function deleteHistoryItem(id, button) {
+  if (!canDeleteHistory()) return;
+  const item = state.history.find((entry) => entry.id === id);
+  if (!item) return;
+  if (!confirmAction('¿Eliminar esta conversación? Se borrará también su historial guardado. Esta acción no se puede deshacer.')) {
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = '…';
+  const accountId = state.account?.id;
+  const client = state.client;
+  const current = state.conversation?.id === id;
+
+  try {
+    await client.deleteConversation(id);
+  } catch (error) {
+    if (error?.status !== 404) {
+      button.disabled = false;
+      button.textContent = 'Eliminar';
+      toast(friendlyError(error, 'No se pudo eliminar la conversación.'), { type: 'error' });
+      return;
+    }
+  }
+
+  try {
+    await dbDeleteMirrorConversation(accountId, id);
+  } catch (error) {
+    console.warn('No se pudo borrar el historial de la conversación:', error?.message ?? error);
+  }
+
+  // Si se cambió de cuenta mientras se borraba, el historial visible ya es otro.
+  if (state.account?.id !== accountId) {
+    toast('Conversación eliminada.', { type: 'success' });
+    return;
+  }
+
+  state.history = state.history.filter((entry) => entry.id !== id);
+  if (current) {
+    stopPolling();
+    state.conversation = null;
+    state.events.clear();
+    state.syncedEvents.clear();
+    state.liveRun = false;
+    state.latestActivity = null;
+    setStatus(null);
+    renderHeader();
+    renderEvents();
+    updateComposer();
+  }
+  renderHistory();
+  toast('Conversación eliminada.', { type: 'success' });
 }
 
 function rememberConversation(conversation) {
@@ -274,26 +393,71 @@ function messageNode(event) {
   `);
 }
 
+function lastUserTime(events) {
+  let value = 0;
+  for (const event of events) {
+    if (visibleMessage(event)?.role === 'user') value = Math.max(value, timeValue(event));
+  }
+  return value;
+}
+
+function activityTrace(events, since) {
+  const activities = [];
+  for (const event of events) {
+    if (timeValue(event) < since) continue;
+    const activity = agentActivity(event);
+    if (!activity) continue;
+    const previous = activities[activities.length - 1];
+    if (previous && previous.label === activity.label && previous.thought === activity.thought) continue;
+    activities.push(activity);
+  }
+  const lastActivity = activities.length ? timeValue(activities[activities.length - 1]) : 0;
+  const lastAssistant = events.reduce((value, event) => {
+    return visibleMessage(event)?.role === 'assistant' ? Math.max(value, timeValue(event)) : value;
+  }, 0);
+  state.latestActivity = activities.length && lastAssistant <= lastActivity
+    ? activities[activities.length - 1].label
+    : null;
+  if (!activities.length || lastAssistant > lastActivity) return null;
+
+  const recent = activities.slice(-8);
+  const node = el('<div class="activity-trace" aria-live="polite"></div>');
+  if (activities.length > recent.length) {
+    node.append(el('<div class="activity-line is-more"><span class="activity-text">…</span></div>'));
+  }
+  for (const activity of recent) {
+    node.append(
+      el(`
+        <div class="activity-line ${activity.thought ? 'has-thought' : ''}">
+          <span class="activity-dot"></span>
+          <div class="activity-text">
+            ${escapeHtml(activity.label)}
+            ${activity.thought ? `<span class="activity-thought">${escapeHtml(activity.thought)}</span>` : ''}
+          </div>
+        </div>
+      `),
+    );
+  }
+  return node;
+}
+
 function renderEvents() {
   nodes.messages.innerHTML = '';
   if (!state.conversation) {
+    state.latestActivity = null;
     updateTyping();
     scrollToBottom();
     return;
   }
 
   const events = [...state.events.values()].sort((a, b) => timeValue(a) - timeValue(b));
-  const hasAssistant = events.some((event) => {
-    if ((event.kind ?? event.type) !== 'MessageEvent') return false;
-    return visibleMessage(event)?.role === 'assistant';
-  });
   const status = state.conversation.execution_status;
-  const showErrors = !hasAssistant || status === 'error' || status === 'stuck';
+  const showErrors = status === 'error' || status === 'stuck' || (!hasAssistantReply(events) && !isBusy());
   const shownErrors = new Set();
 
   for (const event of events) {
     const kind = event.kind ?? event.type;
-    if (kind === 'ErrorEvent') {
+    if (kind === 'ErrorEvent' || kind === 'AgentErrorEvent' || kind === 'ConversationErrorEvent' || kind === 'ServerErrorEvent') {
       if (!showErrors) continue;
       const message = friendlyAgentError(event);
       if (shownErrors.has(message)) continue;
@@ -308,6 +472,13 @@ function renderEvents() {
     if (node) nodes.messages.append(node);
   }
 
+  if (isBusy() && !isReadonly()) {
+    const trace = activityTrace(events, lastUserTime(events));
+    if (trace) nodes.messages.append(trace);
+  } else {
+    state.latestActivity = null;
+  }
+
   updateTyping();
   scrollToBottom();
 }
@@ -318,12 +489,17 @@ function updateTyping() {
     existing?.remove();
     return;
   }
-  if (existing) return;
+  const label = state.latestActivity || 'Trabajando en tu petición…';
+  if (existing) {
+    const text = existing.querySelector('.typing-label');
+    if (text) text.textContent = label;
+    return;
+  }
   nodes.messages.append(
     el(`
       <div class="typing-row" aria-live="polite" aria-label="El asistente está trabajando">
         <div class="typing-bubble"><span></span><span></span><span></span></div>
-        <span class="typing-label">Trabajando en tu petición…</span>
+        <span class="typing-label">${escapeHtml(label)}</span>
       </div>
     `),
   );
@@ -409,17 +585,23 @@ async function loadMirrorHistory(epoch = null) {
   }
 }
 
-async function openConversation(id) {
+async function openConversation(id, { live = false } = {}) {
   if (!state.account) return;
   if (isReadonly()) {
     await openMirrorConversation(id);
     return;
   }
-  if (!state.client) return;
+  const epoch = applyEpoch;
+  const accountId = state.account.id;
+  const client = state.client;
+  if (!client) return;
 
   stopPolling();
+  state.pollStale = 0;
+  state.pollErrors = 0;
   try {
-    const items = await state.client.getConversation(id);
+    const items = await client.getConversation(id);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     const conversation = Array.isArray(items) ? items[0] : items?.items?.[0] ?? items;
     if (!conversation?.id) throw new Error('Conversación no encontrada.');
     state.conversation = conversation;
@@ -433,15 +615,19 @@ async function openConversation(id) {
     renderRepoSelector();
     renderHeader();
 
-    const events = await state.client.searchEvents(id);
+    const events = await client.searchEvents(id);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     mergeEvents(events?.items);
+    state.liveRun = live || RUNNING.has(conversation.execution_status);
     renderHistory();
     renderEvents();
     updateComposer();
 
-    if (RUNNING.has(conversation.execution_status)) startPolling();
+    if (state.liveRun) startPolling();
     else queueMirrorSync();
   } catch (error) {
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
+    state.liveRun = false;
     toast(friendlyError(error, 'No se pudo abrir la conversación.'), { type: 'error' });
   }
 }
@@ -452,9 +638,12 @@ async function openMirrorConversation(id) {
     toast('No se encontró la conversación en el espejo.', { type: 'error' });
     return;
   }
+  const epoch = applyEpoch;
+  const accountId = state.account?.id;
 
   try {
     const rows = await dbLoadMirrorMessages(item.mirrorId);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     state.conversation = {
       id: item.id,
       title: item.title,
@@ -482,15 +671,17 @@ async function openMirrorConversation(id) {
     renderEvents();
     updateComposer();
   } catch (error) {
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     toast(friendlyError(error, 'No se pudo abrir la conversación.'), { type: 'error' });
   }
 }
 
 function stopPolling() {
-  if (state.polling) {
-    clearInterval(state.polling);
-    state.polling = null;
+  if (state.pollTimer) {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = null;
   }
+  state.pollBusy = false;
 }
 
 function mergeEvents(items) {
@@ -504,45 +695,123 @@ function mergeEvents(items) {
   return added;
 }
 
-function startPolling() {
-  stopPolling();
-  state.polling = setInterval(async () => {
-    if (!state.conversation?.id || isReadonly() || !state.client) return;
-    try {
-      const items = await state.client.getConversation(state.conversation.id);
-      const fresh = Array.isArray(items) ? items[0] : items?.items?.[0] ?? items;
-      if (fresh) {
-        state.conversation = { ...state.conversation, ...fresh };
-        renderHeader();
-        updateComposer();
-      }
-      const events = await state.client.searchEvents(state.conversation.id);
-      if (mergeEvents(events?.items)) renderEvents();
-      if (state.conversation?.execution_status && !RUNNING.has(state.conversation.execution_status)) {
-        stopPolling();
-        loadHistory().catch(() => {});
-        queueMirrorSync();
-      }
-    } catch (error) {
-      stopPolling();
-      toast(friendlyError(error, 'No se pudo actualizar la conversación.'), { type: 'error' });
-    }
-  }, 3000);
+function sortedEvents() {
+  return [...state.events.values()].sort((a, b) => timeValue(a) - timeValue(b));
 }
 
-function buildSystemSuffix() {
+function hasAssistantReply(events = sortedEvents()) {
+  let lastUser = -1;
+  events.forEach((event, index) => {
+    if (visibleMessage(event)?.role === 'user') lastUser = index;
+  });
+  if (lastUser < 0) return false;
+  return events.slice(lastUser + 1).some((event) => visibleMessage(event)?.role === 'assistant');
+}
+
+function schedulePoll(delay) {
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+  state.pollTimer = setTimeout(pollConversation, delay);
+}
+
+async function pollConversation() {
+  state.pollTimer = null;
+  if (state.pollBusy) return;
+  if (!state.conversation?.id || isReadonly() || !state.client) {
+    stopPolling();
+    state.liveRun = false;
+    return;
+  }
+
+  const epoch = applyEpoch;
+  const conversationId = state.conversation.id;
+  const client = state.client;
+  state.pollBusy = true;
+  try {
+    const items = await client.getConversation(conversationId);
+    if (epoch !== applyEpoch || state.conversation?.id !== conversationId) {
+      state.pollBusy = false;
+      return;
+    }
+    const fresh = Array.isArray(items) ? items[0] : items?.items?.[0] ?? items;
+    if (fresh) {
+      state.conversation = { ...state.conversation, ...fresh };
+      renderHeader();
+      updateComposer();
+    }
+
+    const events = await client.searchEvents(conversationId);
+    if (epoch !== applyEpoch || state.conversation?.id !== conversationId) {
+      state.pollBusy = false;
+      return;
+    }
+    const added = mergeEvents(events?.items);
+    if (added) renderEvents();
+
+    const status = state.conversation?.execution_status;
+    const running = RUNNING.has(status) || status === 'starting' || state.sending || state.starting;
+    const answered = hasAssistantReply();
+
+    if (!running && !added) state.pollStale += 1;
+    else state.pollStale = 0;
+
+    // La conversación puede marcar "terminada" un instante antes de que el
+    // último mensaje esté disponible. Se sigue sondeando un poco después.
+    const finished =
+      !running &&
+      ((answered && state.pollStale >= 2) || (!answered && state.pollStale >= 8));
+
+    if (finished) {
+      stopPolling();
+      state.liveRun = false;
+      state.latestActivity = null;
+      renderEvents();
+      updateComposer();
+      loadHistory().catch(() => {});
+      queueMirrorSync();
+      return;
+    }
+
+    state.pollErrors = 0;
+    state.pollBusy = false;
+    schedulePoll(running || added ? 1200 : 2500);
+  } catch (error) {
+    state.pollBusy = false;
+    state.pollErrors += 1;
+    if (state.pollErrors >= 4) {
+      stopPolling();
+      state.liveRun = false;
+      state.latestActivity = null;
+      renderEvents();
+      updateComposer();
+      toast(friendlyError(error, 'No se pudo actualizar la conversación.'), { type: 'error' });
+      return;
+    }
+    schedulePoll(2500);
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  state.pollStale = 0;
+  state.pollErrors = 0;
+  schedulePoll(0);
+}
+
+function buildSystemSuffix(account = state.account) {
   const base =
-    'Responde siempre en español, con un tono natural y cercano, como un compañero de trabajo. Antes de empezar, di en una frase qué vas a revisar. Al terminar, cuenta en pocas líneas qué hiciste, qué cambió y el resultado. No muestres salidas de terminal, comandos, bloques de código, rutas ni nombres de archivos internos. No te refieras a ti mismo con el nombre de la plataforma: di "el asistente". Puedes nombrar servicios o herramientas concretas (por ejemplo, Supabase, Cloudinary o GitHub) cuando sean necesarios para explicar un cambio o indicar un paso. Para el resto, di "el proyecto" y "tu cuenta".';
-  if (state.account?.auto_main) {
+    'Responde siempre en español, con un tono natural y cercano, como un compañero de trabajo. Antes de empezar, di en una frase qué vas a revisar. Mientras trabajas, ve contando en mensajes muy breves qué estás haciendo y qué archivos tocas, sin mostrar rutas absolutas, comandos, bloques de código ni salidas de terminal; no esperes al final para explicarlo. Al terminar, cuenta en pocas líneas qué hiciste, qué cambió y el resultado. Si algo falló, dilo con claridad y no afirmes que una propuesta existe si no pudiste subir la rama o abrirla. No te refieras a ti mismo con el nombre de la plataforma: di "el asistente". Puedes nombrar servicios o herramientas concretas (por ejemplo, Supabase, Cloudinary o GitHub) cuando sean necesarios para explicar un cambio o indicar un paso. Para el resto, di "el proyecto" y "tu cuenta".';
+  if (account?.auto_main) {
     return `${base} Al terminar, guarda los cambios y súbelos directamente a la rama principal. No abras una propuesta de cambios. Resume lo que hiciste.`;
   }
   return `${base} No abras una propuesta de cambios ni subas a la rama principal por tu cuenta. Cuando termines, pregunta de forma natural si la persona quiere que prepares la propuesta de cambios (PR) y espera su respuesta. Si dice que sí, prepárala.`;
 }
 
-async function waitForConversation(taskId) {
+async function waitForConversation(client, taskId, epoch, accountId) {
   const deadline = Date.now() + 8 * 60 * 1000;
   while (Date.now() < deadline) {
-    const tasks = await state.client.startTask(taskId);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return null;
+    const tasks = await client.startTask(taskId);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return null;
     const task = Array.isArray(tasks) ? tasks.find((item) => item.id === taskId) ?? tasks[0] : tasks;
     setStatus(task?.status === 'READY' ? 'idle' : 'running', START_LABELS[task?.status] ?? task?.status);
     if (task?.status === 'READY' && task.app_conversation_id) return task.app_conversation_id;
@@ -554,11 +823,18 @@ async function waitForConversation(taskId) {
 
 async function startNewConversation(text) {
   if (!state.client || isReadonly()) return;
-  const repository = state.repo || state.account?.default_repository || null;
+  const epoch = applyEpoch;
+  const account = state.account;
+  const accountId = account?.id;
+  const client = state.client;
+  const repository = state.repo || account?.default_repository || null;
   if (!repository) return;
 
   state.starting = true;
   state.sending = false;
+  state.liveRun = true;
+  state.latestActivity = null;
+  state.pollStale = 0;
   state.events.clear();
   state.syncedEvents.clear();
 
@@ -583,20 +859,41 @@ async function startNewConversation(text) {
   updateComposer();
 
   try {
-    const task = await state.client.startConversation({
+    const provider = repoProvider(repository, account, state.conversation?.git_provider);
+    const branch = repoBranch(repository, account);
+    const task = await client.startConversation({
       initial_message: { role: 'user', content: [{ type: 'text', text }], run: true },
       selected_repository: repository,
-      system_message_suffix: buildSystemSuffix(),
+      ...(provider ? { git_provider: provider } : {}),
+      ...(branch ? { selected_branch: branch } : {}),
+      system_message_suffix: buildSystemSuffix(account),
     });
-    const conversationId = task?.app_conversation_id ?? (await waitForConversation(task?.id));
-    if (!conversationId) throw new Error('No se pudo crear la conversación.');
+    if (epoch !== applyEpoch || state.account?.id !== accountId) {
+      state.starting = false;
+      state.liveRun = false;
+      return;
+    }
+    const conversationId =
+      task?.app_conversation_id ?? (await waitForConversation(client, task?.id, epoch, accountId));
+    if (!conversationId) {
+      state.starting = false;
+      state.liveRun = false;
+      return;
+    }
     state.starting = false;
-    await openConversation(conversationId);
+    await openConversation(conversationId, { live: true });
     queueMirrorSync();
   } catch (error) {
+    if (epoch !== applyEpoch || state.account?.id !== accountId) {
+      state.starting = false;
+      state.liveRun = false;
+      return;
+    }
     state.conversation = null;
     state.events.clear();
     state.starting = false;
+    state.liveRun = false;
+    state.latestActivity = null;
     setStatus('error', friendlyError(error, 'No se pudo empezar la conversación.'));
     toast(friendlyError(error, 'No se pudo empezar la conversación.'), { type: 'error' });
     renderHeader();
@@ -611,16 +908,25 @@ async function startNewConversation(text) {
 
 async function sendText(text) {
   if (!state.conversation?.id || !state.client || !canUseAccount(state.account, state.ctx?.profile)) return;
+  const epoch = applyEpoch;
+  const accountId = state.account?.id;
+  const conversationId = state.conversation.id;
+  const client = state.client;
   const previous = state.conversation.execution_status;
   state.sending = true;
+  state.liveRun = true;
+  state.latestActivity = null;
+  state.pollStale = 0;
   state.conversation.execution_status = 'running';
   renderHeader();
   updateComposer();
 
   try {
-    await state.client.sendMessage(state.conversation.id, text);
+    await client.sendMessage(conversationId, text);
   } catch (error) {
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     state.conversation.execution_status = previous ?? 'idle';
+    state.liveRun = false;
     toast(friendlyError(error, 'No se pudo enviar el mensaje.'), { type: 'error' });
     setStatus('error', friendlyError(error, 'No se pudo enviar el mensaje.'));
     state.sending = false;
@@ -628,16 +934,20 @@ async function sendText(text) {
     return;
   }
 
+  if (epoch !== applyEpoch || state.account?.id !== accountId) return;
   startPolling();
   try {
-    const events = await state.client.searchEvents(state.conversation.id);
+    const events = await client.searchEvents(conversationId);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     mergeEvents(events?.items);
     renderEvents();
   } catch {
     // El sondeo sigue intentando traer los eventos.
   } finally {
-    state.sending = false;
-    updateComposer();
+    if (epoch === applyEpoch && state.account?.id === accountId) {
+      state.sending = false;
+      updateComposer();
+    }
   }
 }
 
@@ -682,6 +992,10 @@ function newConversation() {
   state.syncedEvents.clear();
   state.starting = false;
   state.sending = false;
+  state.liveRun = false;
+  state.latestActivity = null;
+  state.pollStale = 0;
+  state.pollErrors = 0;
   setStatus(null);
   renderHeader();
   renderHistory();
@@ -700,6 +1014,7 @@ function queueMirrorSync() {
 
 async function syncMirror() {
   if (state.syncing || !canUseAccount(state.account, state.ctx?.profile) || !state.account || !state.conversation?.id) return;
+  const epoch = applyEpoch;
   const accountId = state.account.id;
   const conversation = state.conversation;
   const repo = conversation.selected_repository || state.repo || state.account.default_repository || null;
@@ -734,11 +1049,12 @@ async function syncMirror() {
     }
 
     await dbUpsertMessages(rows);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     rows.forEach((item) => synced.add(item.oh_event_id));
   } catch (error) {
     console.warn('No se pudo sincronizar el espejo:', error?.message ?? error);
   } finally {
-    state.syncing = false;
+    if (epoch === applyEpoch && state.account?.id === accountId) state.syncing = false;
   }
 }
 
@@ -759,6 +1075,10 @@ async function applyAccount(account) {
   state.syncedEvents.clear();
   state.starting = false;
   state.sending = false;
+  state.liveRun = false;
+  state.latestActivity = null;
+  state.pollStale = 0;
+  state.pollErrors = 0;
 
   renderHeader();
   renderHistory();
@@ -863,8 +1183,15 @@ async function boot() {
       location.replace('monitoreo.html');
       return;
     }
-    state.accounts = await loadAccounts();
-    if (isSuperadmin(state.ctx.profile) && !state.accounts.some((account) => account.owner_id === state.ctx.profile.id)) {
+    const [nextAccounts, nextProfiles] = await Promise.all([
+      loadAccounts(),
+      loadProfiles().catch(() => []),
+    ]);
+    state.profiles = nextProfiles.length ? nextProfiles : [state.ctx.profile];
+    state.accounts = nextProfiles.length
+      ? nextAccounts.filter((account) => allowedAccount(account, state.profiles))
+      : nextAccounts;
+    if (isSuperadmin(state.ctx.profile) && !nextAccounts.some((account) => account.owner_id === state.ctx.profile.id)) {
       location.replace('configuracion.html');
       return;
     }

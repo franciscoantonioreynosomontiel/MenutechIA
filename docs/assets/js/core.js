@@ -198,11 +198,14 @@ export function friendlyAgentError(event) {
   if (/credit|quota|billing|limit|payment/i.test(detail)) {
     return 'La cuenta no tiene saldo o alcanzó su límite.';
   }
-  if (/github|repository|repo|permission|403|404/i.test(detail)) {
-    return 'Revisa la conexión de la cuenta de repositorios y sus permisos.';
+  if (/permission|forbidden|403|read-only|read only|write access/i.test(detail)) {
+    return 'La conexión de repositorios de esta cuenta no tiene permiso de escritura. Vuelve a autorizarla con acceso de escritura al repositorio.';
   }
   if (/branch|protected|push/i.test(detail)) {
     return 'No se pudo publicar en la rama principal. Prueba con una propuesta de cambios.';
+  }
+  if (/github|repository|repo|404/i.test(detail)) {
+    return 'Revisa la conexión de la cuenta de repositorios y sus permisos.';
   }
   if (/api key|unauthorized|401/i.test(detail)) {
     return 'La clave de la cuenta no es válida o ha caducado.';
@@ -270,6 +273,78 @@ export function cleanAgentText(raw) {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return cleanAssistantText(text);
+}
+
+function activityFileName(path) {
+  const value = String(path ?? '').trim().replace(/[\\/]+$/, '');
+  if (!value) return '';
+  const parts = value.split(/[\\/]/).filter(Boolean);
+  return parts.pop() ?? '';
+}
+
+function activityText(value) {
+  const text = cleanAgentText(value).replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  return text.length > 240 ? `${text.slice(0, 237).trimEnd()}…` : text;
+}
+
+// Resume un ActionEvent para la traza en vivo del chat: qué está haciendo y,
+// cuando el modelo lo entrega, su razonamiento. Nunca devuelve salidas de
+// terminal, comandos ni rutas absolutas.
+export function agentActivity(event) {
+  if (!event || (event.kind ?? event.type) !== 'ActionEvent') return null;
+  const action = event.action ?? {};
+  const actionKind = String(action.kind ?? '');
+  const tool = String(event.tool_name ?? '');
+  const file = activityFileName(action.path ?? action.file_path ?? event.path);
+  let label = 'Trabajando en el proyecto';
+
+  if (/FileEditorAction|PlanningFileEditorAction/.test(actionKind) || /file_editor|edit/i.test(tool)) {
+    const command = String(action.command ?? '');
+    if (command === 'view') label = file ? `Revisando ${file}` : 'Revisando el proyecto';
+    else if (command === 'create') label = file ? `Creando ${file}` : 'Creando un archivo';
+    else label = file ? `Editando ${file}` : 'Editando un archivo';
+  } else if (/EditAction/.test(actionKind)) {
+    label = file ? `Editando ${file}` : 'Editando un archivo';
+  } else if (/WriteFileAction/.test(actionKind)) {
+    label = file ? `Escribiendo ${file}` : 'Escribiendo un archivo';
+  } else if (/ReadFileAction/.test(actionKind)) {
+    label = file ? `Leyendo ${file}` : 'Leyendo el proyecto';
+  } else if (/ListDirectoryAction/.test(actionKind)) {
+    label = 'Explorando el proyecto';
+  } else if (/GlobAction|GrepAction/.test(actionKind)) {
+    label = 'Buscando en el proyecto';
+  } else if (/TerminalAction/.test(actionKind)) {
+    label = 'Ejecutando una comprobación';
+  } else if (/ThinkAction/.test(actionKind)) {
+    label = 'Pensando';
+  } else if (/TaskTrackerAction/.test(actionKind)) {
+    label = 'Organizando el trabajo';
+  } else if (/InvokeSkillAction/.test(actionKind)) {
+    label = 'Consultando una guía';
+  } else if (/ApplyPatchAction/.test(actionKind)) {
+    label = 'Aplicando cambios';
+  } else if (/FinishAction/.test(actionKind)) {
+    label = 'Terminando';
+  } else if (/DelegateAction|StartChildConversationAction/.test(actionKind)) {
+    label = 'Delegando una tarea';
+  } else if (/Browser/.test(actionKind)) {
+    label = 'Revisando en el navegador';
+  } else if (/AskUser/.test(actionKind)) {
+    label = 'Esperando tu respuesta';
+  }
+
+  let thought = '';
+  if (Array.isArray(event.thought)) {
+    thought = event.thought.map((part) => (typeof part === 'string' ? part : part?.text ?? '')).join(' ');
+  } else if (typeof event.thought === 'string') {
+    thought = event.thought;
+  }
+  if (!thought && event.reasoning_content) thought = String(event.reasoning_content);
+  thought = activityText(thought);
+  if (thought === label) thought = '';
+
+  return { id: event.id ?? '', label, thought, timestamp: event.timestamp };
 }
 
 export function visibleMessage(event) {
@@ -505,6 +580,14 @@ export async function dbUpdateProfile(id, payload) {
     .single();
   if (error) throw error;
   return data;
+}
+
+export async function dbDeleteMirrorConversation(accountId, ohConversationId) {
+  const { error } = await AUTH.from('mt_conversations')
+    .delete()
+    .eq('account_id', accountId)
+    .eq('oh_conversation_id', ohConversationId);
+  if (error) throw error;
 }
 
 export async function dbLoadMirrorHistory(accountId) {
@@ -843,7 +926,12 @@ export class OhClient {
   }
 
   searchEvents(id) {
-    return this.request(`/api/v1/conversation/${id}/events/search?limit=100`);
+    const params = new URLSearchParams({
+      limit: '100',
+      exclude_full_state: 'true',
+      sort_order: 'TIMESTAMP_DESC',
+    });
+    return this.request(`/api/v1/conversation/${id}/events/search?${params}`);
   }
 
   sendMessage(id, text) {
@@ -851,5 +939,14 @@ export class OhClient {
       method: 'POST',
       body: { role: 'user', content: [{ type: 'text', text }], run: true },
     });
+  }
+
+  deleteConversation(id) {
+    return this.request(`/api/v1/app-conversations/${id}`, { method: 'DELETE' });
+  }
+
+  gitRepositoryDetails(repository, provider = 'github') {
+    const params = new URLSearchParams({ provider, repository });
+    return this.request(`/api/v1/git/repositories/details?${params}`);
   }
 }
