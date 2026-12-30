@@ -10,11 +10,11 @@ asistente y lleva a cada rol a su interfaz.
 
 | Página | Para qué sirve |
 |---|---|
+| `docs/index.html` | Raíz: bienvenida con modelo 3D, mensajes y botón **Comenzar**. |
 | `docs/login.html` | Entrar con correo y contraseña. |
-| `docs/bienvenida.html` | Bienvenida con modelo 3D, mensajes y botón **Comenzar**. |
-| `docs/index.html` | Chat con los paneles laterales de **Objetivos** (izquierda) e **Ideas** (derecha). |
-| `docs/objetivos.html` | Panel de objetivos a página completa para el rol `monitor`. |
-| `docs/configuracion.html` | Solo para el superadmin: usuarios, fichas, claves, repositorio por defecto y modelo de bienvenida. |
+| `docs/chat.html` | Chat con los paneles flotantes de **Objetivos** (izquierda) e **Ideas** (derecha). |
+| `docs/monitoreo.html` | Revisión y reporte para superadmin, admin y monitor. El superadmin aprueba o devuelve objetivos e ideas. |
+| `docs/configuracion.html` | Solo para el superadmin: usuarios, fichas, claves, objetivos, repositorio por defecto y modelo de bienvenida. |
 
 Las páginas comparten módulos en `docs/assets/js/`. La separación real la hace
 **RLS** en Supabase, no el HTML: aunque alguien abra otra URL, la base de datos no
@@ -70,13 +70,15 @@ Supabase
 
 ## Bienvenida 3D
 
-`docs/bienvenida.html` muestra un personaje con `model-viewer`, un globo de texto
+La raíz `docs/index.html` muestra un personaje con `model-viewer`, un globo de texto
 encima y el botón **Comenzar**. El primer mensaje siempre es
 `Bienvenido al departamento de sistemas.`; los siguientes se editan en
 `docs/assets/js/config.js` dentro de `welcome.messages`. No se usan emojis.
 
 - Un `dev` o un `admin` pasa al chat. Un superadmin sin cuenta principal pasa a
-  Configuración. El `monitor` no ve la bienvenida: entra directo a `objetivos.html`.
+  Configuración. El `monitor` no ve la bienvenida: entra directo a
+  `monitoreo.html`. La bienvenida aparece en cada entrada a menutech.org, incluso
+  sin sesión, y toma el modelo activo de `mt_models` con permiso público.
 - El modelo se toma de `welcome.modelHighUrl`/`modelMediumUrl`/`modelLowUrl`, del
   modelo activo en `mt_models` o de `docs/assets/models/asistente.glb`.
 - La calidad se ajusta al equipo. En móvil, red lenta, poca memoria o pocos núcleos
@@ -288,23 +290,26 @@ asistente deja los cambios y espera la siguiente instrucción.
 
 ## Objetivos e ideas
 
-Los paneles viven en `index.html`: una pestaña vertical **Objetivos** a la izquierda
-y otra **Ideas** a la derecha. Se abren y cierran sin salir del chat. No hay
-contadores ni resúmenes: solo la lista y su estado.
+Los paneles viven en `chat.html`: una pestaña vertical **Objetivos** a la izquierda
+y otra **Ideas** a la derecha. Flotan sobre el chat sin moverlo y solo se abre uno
+a la vez. No hay contadores ni resúmenes: solo la lista y su estado.
 
-- El superadmin escribe el objetivo, elige uno o varios devs con chips de avatar y
-  puede añadir un enlace de repositorio opcional.
-- Cada dev ve solo sus objetivos. Pulsa **Enviar a revisión** cuando termina. El
-  superadmin **Aprueba** o **Devuelve**; al aprobar, el título se tacha.
+- El superadmin escribe los objetivos en Configuración, elige uno o varios devs con
+  chips de avatar y puede añadir un enlace de repositorio opcional.
+- Cada dev ve solo sus objetivos en el panel. Pulsa **Enviar a revisión** cuando
+  termina. En `monitoreo.html` el superadmin **Aprueba** o **Devuelve**; al aprobar,
+  el título se tacha.
 - Admin y superadmin despliegan el panel y cambian de dev con pestañas. Dentro de
   cada dev aparecen sus pendientes, lo enviado a revisión y lo finalizado. El admin
   solo observa.
 - Cualquier perfil activo excepto `monitor` escribe ideas en el panel derecho. Cada
-  idea muestra su autor y la fecha, y se puede filtrar por autor. El superadmin (o
-  el propio autor, mientras siga nueva) puede eliminarla.
-- El `monitor` entra siempre en `objetivos.html`, un panel a página completa con
-  las pestañas de cada dev, sus fechas y si está conectado. No ve el chat, las
-  cuentas, las claves ni las ideas.
+  idea muestra su autor y la fecha, y se puede filtrar por autor. En
+  `monitoreo.html` el superadmin aprueba una idea (crea el objetivo con repositorio
+  y devs) o la descarta. El autor puede borrar la suya mientras siga nueva.
+- `monitoreo.html` es la misma página para el superadmin, el admin y el monitor.
+  Muestra las pestañas de cada dev con sus fechas y estados. El superadmin aprueba
+  o devuelve; admin y monitor solo miran. El monitor no ve el chat, las cuentas, las
+  claves ni las ideas.
 
 ## Permisos y seguridad
 
@@ -329,11 +334,13 @@ contadores ni resúmenes: solo la lista y su estado.
 
 ```text
 docs/
-  index.html                    chat
+  index.html                    bienvenida 3D y botón Comenzar (raíz)
+  chat.html                     chat
   login.html                    acceso
-  bienvenida.html               bienvenida 3D y botón Comenzar
-  objetivos.html                panel de objetivos del monitor
-  configuracion.html            administración y modelo de bienvenida
+  monitoreo.html                revisión de objetivos e ideas y reporte
+  bienvenida.html               redirección a la raíz (enlaces antiguos)
+  objetivos.html                redirección a monitoreo.html (enlaces antiguos)
+  configuracion.html            administración, objetivos y modelo de bienvenida
   sw.js                         caché del visor y los modelos
   assets/styles.css             tema claro con naranja
   assets/js/core.js             Supabase, auth, RLS, Vault, cliente OpenHands, formato
@@ -342,7 +349,7 @@ docs/
   assets/js/model-manager.js    compresión, subida y activación de modelos
   assets/js/chat.js             chat limpio y espejo
   assets/js/panels.js           paneles de objetivos e ideas
-  assets/js/monitor.js          panel a página completa del monitor
+  assets/js/monitoreo.js        revisión y reporte (superadmin, admin y monitor)
   assets/js/configuracion.js    usuarios, fichas, cuentas y modelos
   assets/js/util.js             escapeHtml, el, toast, relativeTime, stripEmoji
   assets/js/config.js           Supabase, Cloudinary y modelo de bienvenida
@@ -359,6 +366,8 @@ supabase/
   migrations/005_menutech_objectives.sql
   migrations/006_menutech_objective_repo.sql
   migrations/007_menutech_models.sql
+  migrations/008_menutech_diagnose.sql
+  migrations/009_menutech_public_model.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql

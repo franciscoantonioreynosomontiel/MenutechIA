@@ -11,9 +11,10 @@
   </head>
   <body class="page">
     <header class="page-header">
-      <a class="brand" href="index.html">MenutechIA</a>
+      <a class="brand" href="chat.html">MenutechIA</a>
       <nav class="page-nav">
-        <a href="index.html">Chat</a>
+        <a href="chat.html">Chat</a>
+        <a href="monitoreo.html">Revisión</a>
         <a class="active" href="configuracion.html">Configuración</a>
         <span class="user-chip">
           <span class="user-email" id="nav-email"></span>
@@ -69,10 +70,44 @@
         <div class="user-grid" id="user-grid"></div>
       </section>
 
+
       <section class="card">
         <div class="card-head">
           <div class="section-heading">
             <span class="step-badge">2</span>
+            <div>
+              <h2>Objetivos</h2>
+            </div>
+          </div>
+          <a class="btn btn-sm btn-ghost" href="monitoreo.html">Revisión</a>
+        </div>
+
+        <form id="objective-form" class="form-grid">
+          <div class="field field-wide">
+            <label for="objective-title">Objetivo</label>
+            <input id="objective-title" maxlength="200" placeholder="Escribe el objetivo" autocomplete="off" required />
+          </div>
+          <div class="field field-wide">
+            <label for="objective-repo">Enlace del repositorio</label>
+            <input id="objective-repo" maxlength="500" placeholder="https://… (opcional)" autocomplete="off" />
+          </div>
+          <div class="field field-wide">
+            <label>Asignar a</label>
+            <div class="assignee-picker" id="objective-assignees" role="group" aria-label="Asignar a"></div>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-primary" id="objective-submit" type="submit">Crear objetivo</button>
+          </div>
+        </form>
+        <div class="form-error hidden" id="objective-error" role="alert"></div>
+
+        <div class="objective-admin-list" id="objective-list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div class="section-heading">
+            <span class="step-badge">3</span>
             <div>
               <h2>Modelo de bienvenida</h2>
               <p class="hint">El personaje que aparece antes del chat.</p>

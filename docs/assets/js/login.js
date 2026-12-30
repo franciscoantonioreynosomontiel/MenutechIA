@@ -4,15 +4,8 @@ import {
   getAuthContext,
   getSession,
   isMonitor,
-  isSuperadmin,
-  loadAccounts,
   signIn,
 } from './core.js';
-
-const requestedNext = (() => {
-  const next = new URLSearchParams(location.search).get('next');
-  return next === 'configuracion.html' ? next : null;
-})();
 
 const nodes = {
   form: document.getElementById('login-form'),
@@ -40,18 +33,8 @@ function setBusy(busy) {
 }
 
 async function destinationFor(ctx) {
-  if (isMonitor(ctx.profile)) return 'objetivos.html';
-  if (isSuperadmin(ctx.profile)) {
-    try {
-      const accounts = await loadAccounts();
-      const hasOwn = accounts.some((account) => account.owner_id === ctx.profile.id);
-      if (!hasOwn) return 'configuracion.html';
-      if (requestedNext === 'configuracion.html') return requestedNext;
-    } catch {
-      return 'bienvenida.html';
-    }
-  }
-  return 'bienvenida.html';
+  if (isMonitor(ctx.profile)) return 'monitoreo.html';
+  return 'index.html';
 }
 
 async function boot() {
