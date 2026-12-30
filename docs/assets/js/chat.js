@@ -149,6 +149,16 @@ function profileForAccount(account) {
 // El nombre visible de una cuenta de otra persona es su nombre de perfil, no la
 // etiqueta interna (por ejemplo, "dev1"). La cuenta propia conserva la etiqueta
 // editable en Configuración, salvo cuando todavía es la genérica "Principal".
+function dedupeSuperadminAccounts(accounts) {
+  const seen = new Set();
+  return accounts.filter((account) => {
+    const key = cleanBrandText(accountName(account)).toLocaleLowerCase('es');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function accountName(account) {
   const owner = profileForAccount(account);
   const label = cleanBrandText(account?.label ?? '');
@@ -1491,6 +1501,7 @@ async function boot() {
     state.accounts = nextProfiles.length
       ? nextAccounts.filter((account) => allowedAccount(account, state.profiles))
       : nextAccounts;
+    if (isSuperadmin(state.ctx.profile)) state.accounts = dedupeSuperadminAccounts(state.accounts);
     if (isSuperadmin(state.ctx.profile) && !nextAccounts.some((account) => account.owner_id === state.ctx.profile.id)) {
       location.replace('configuracion.html');
       return;
