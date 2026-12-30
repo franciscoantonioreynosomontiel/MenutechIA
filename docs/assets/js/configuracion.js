@@ -90,7 +90,7 @@ function accessNotice(
   button?.addEventListener('click', async () => {
     button.disabled = true;
     await signOut();
-    location.replace('login.html');
+    location.replace('index.html');
   });
 }
 
@@ -340,7 +340,7 @@ function avatarOf(profile) {
 }
 
 function cardStatus(profile, account) {
-  if (profile.is_active === false) return '<span class="pill is-error">Desconectado</span>';
+  if (profile.is_active === false) return '<span class="pill is-error">Inhabilitado</span>';
   if (!account) return '';
   return keyStatus.get(account.id)
     ? '<span class="pill is-ok">Lista</span>'
@@ -1072,10 +1072,10 @@ function bind() {
   });
   nodes.logout.addEventListener('click', async () => {
     await signOut();
-    location.replace('login.html');
+    location.replace('index.html');
   });
   AUTH?.auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_OUT') location.replace('login.html');
+    if (event === 'SIGNED_OUT') location.replace('index.html');
   });
 }
 
@@ -1087,7 +1087,7 @@ async function boot() {
   try {
     ctx = await getAuthContext();
     if (!ctx) {
-      location.replace('login.html');
+      location.replace('index.html');
       return;
     }
     if (!isSuperadmin(ctx.profile)) {
@@ -1122,7 +1122,7 @@ async function boot() {
           <div class="auth-brand">MenutechIA</div>
           <h1>No se pudo abrir Configuración</h1>
           <p class="muted">${escapeHtml(friendlyError(error, 'Revisa la configuración interna.'))}</p>
-          <a class="btn btn-primary" href="login.html">Volver a entrar</a>
+          <a class="btn btn-primary" href="index.html">Volver a entrar</a>
         </div>
       </div>`;
   }

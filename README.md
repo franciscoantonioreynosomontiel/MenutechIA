@@ -10,10 +10,11 @@ asistente y lleva a cada rol a su interfaz.
 
 | Página | Para qué sirve |
 |---|---|
-| `docs/index.html` | Raíz: bienvenida con modelo 3D, mensajes y botón **Comenzar**. |
-| `docs/login.html` | Entrar con correo y contraseña. |
+| `docs/index.html` | Raíz: bienvenida con modelo 3D, póster 2D, mensajes y botón **Comenzar**. Es lo primero que se abre en menutech.org. |
+| `docs/login.html` | Entrar con correo y contraseña. Se abre al pulsar **Comenzar** sin sesión. |
+| `docs/bienvenida.html` | Redirección a `index.html` para enlaces antiguos. |
 | `docs/chat.html` | Chat con los paneles flotantes de **Objetivos** (izquierda) e **Ideas** (derecha). |
-| `docs/monitoreo.html` | Revisión y reporte para superadmin, admin y monitor. El superadmin aprueba o devuelve objetivos e ideas. |
+| `docs/monitoreo.html` | Reporte para superadmin, admin y monitor. El superadmin aprueba o devuelve objetivos e ideas; admin y monitor solo miran. |
 | `docs/configuracion.html` | Solo para el superadmin: usuarios, fichas, claves, objetivos, repositorio por defecto y modelo de bienvenida. |
 
 Las páginas comparten módulos en `docs/assets/js/`. La separación real la hace
@@ -28,8 +29,9 @@ le devuelve datos ajenos.
   marcar su trabajo como enviado a revisión y proponer ideas en el panel derecho.
 - **Un admin** ve las cuentas de los devs, su espejo y los objetivos de cada dev en
   pestañas dentro del panel, sin crear ni aprobar nada.
-- **Un monitor** solo ve el panel de objetivos a página completa: por dev, con
-  fechas y estado de conexión. No entra al chat ni ve ideas.
+- **Un monitor** ve la bienvenida; **Comenzar** lo lleva al acceso si no tiene
+  sesión y, después de entrar, al reporte a página completa. No entra al chat ni
+  ve ideas.
 - No hay registro público. Los usuarios se crean desde Configuración o desde
   Supabase Authentication.
 - Los roles solo se muestran en Configuración y solo para quien administra. Los
@@ -47,6 +49,7 @@ Navegador (HTML/CSS/JS)
    ├─ lee perfiles/cuentas con RLS
    ├─ pide la clave de su cuenta a una función SQL (Vault)
    ├─ carga el modelo 3D activo y elige la calidad del equipo
+   ├─ muestra un póster 2D mientras carga el modelo
    └─ llama a OpenHands directamente con esa clave
         │
 Supabase
@@ -70,25 +73,33 @@ Supabase
 
 ## Bienvenida 3D
 
-La raíz `docs/index.html` muestra un personaje con `model-viewer`, un globo de texto
-encima y el botón **Comenzar**. El primer mensaje siempre es
+`docs/index.html` muestra un personaje con `model-viewer`, un globo de texto encima
+y el botón **Comenzar**. El primer mensaje siempre es
 `Bienvenido al departamento de sistemas.`; los siguientes se editan en
 `docs/assets/js/config.js` dentro de `welcome.messages`. No se usan emojis.
+`docs/login.html` es el acceso y `docs/bienvenida.html` redirige a la raíz.
 
 - Un `dev` o un `admin` pasa al chat. Un superadmin sin cuenta principal pasa a
-  Configuración. El `monitor` no ve la bienvenida: entra directo a
-  `monitoreo.html`. La bienvenida aparece en cada entrada a menutech.org, incluso
-  sin sesión, y toma el modelo activo de `mt_models` con permiso público.
+  Configuración. El `monitor` también ve la bienvenida; sin sesión, **Comenzar** lo
+  lleva al acceso y, tras entrar, a `monitoreo.html`.
+- La bienvenida se ve sin sesión. Si no hay sesión, **Comenzar** lleva al acceso;
+  después del login, cada rol va a su interfaz. El modelo activo se lee de
+  `mt_models` con permiso público.
 - El modelo se toma de `welcome.modelHighUrl`/`modelMediumUrl`/`modelLowUrl`, del
   modelo activo en `mt_models` o de `docs/assets/models/asistente.glb`.
 - La calidad se ajusta al equipo. En móvil, red lenta, poca memoria o pocos núcleos
   usa la versión baja y baja el `render-scale`; en un equipo amplio, la alta; en el
   resto, la media. También se puede forzar con `?calidad=alta`, `?calidad=media` o
   `?calidad=baja`.
+- En equipos muy limitados (poca memoria o dos núcleos) no se carga el 3D solo: se
+  muestra el póster y un botón **Ver en 3D** para que la página no se bloquee.
+- El póster 2D es `docs/assets/personaje.svg` por defecto. En Configuración se puede
+  reemplazar por una imagen del mismo personaje; se muestra mientras carga el GLB.
 - El personaje solo se gira: el arrastre rota, pero la rueda y el pellizco no
   acercan, y el clic no mueve la cámara.
-- `docs/sw.js` guarda en caché el visor, el decodificador y los modelos para que la
-  segunda visita no vuelva a descargarlos. La revalidación es como máximo diaria.
+- `docs/sw.js` guarda en caché el visor, el decodificador, los modelos y el póster
+  para que la segunda visita no vuelva a descargarlos. La revalidación es como
+  máximo diaria.
 
 ### Subir un modelo
 
@@ -100,12 +111,18 @@ autocontenidos:
 | Versión | Texturas | Uso |
 |---|---|---|
 | Alta | 2048 px | Pantallas grandes con recursos suficientes. |
-| Media | 1024 px | Equipos normales. |
-| Baja | 512 px | Móviles y equipos de gama baja. |
+| Media | 768 px | Equipos normales. |
+| Baja | 256 px | Móviles y equipos de gama baja. |
 
 La geometría se comprime con meshopt y las texturas se reducen antes de subirlas.
-El archivo original no se guarda en la base. Al terminar, la versión activa se
-guarda en `mt_models` y la anterior se desactiva.
+La versión baja usa compresión meshopt alta para que los móviles antiguos no se
+queden sin memoria. El archivo original no se guarda en la base. Al terminar, la
+versión activa se guarda en `mt_models` y la anterior se desactiva.
+
+Debajo del modelo activo, Configuración tiene **Póster 2D de bienvenida**. El
+superadmin puede elegir una imagen PNG, JPG, WebP o SVG y guardarla en
+`poster_url`; esa imagen se ve al inicio mientras carga el modelo 3D. **Usar
+personaje** vuelve al SVG por defecto.
 
 ### Cloudinary
 
@@ -140,16 +157,21 @@ supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
 supabase/migrations/007_menutech_models.sql
+supabase/migrations/008_menutech_diagnose.sql
+supabase/migrations/009_menutech_public_model.sql
+supabase/migrations/010_menutech_poster.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
 la función que comprueba si una clave existe en Vault. La 003 impide que un admin o
-monitor use una cuenta aunque quede a su nombre. La 004 añade el rol
-`monitor` y el estado de conexión de cada persona. La 005 añade objetivos,
-asignaciones, actividad e ideas. La 006 añade el enlace de repositorio opcional por
-objetivo y deja que los devs vean el nombre de quien propuso una idea. La 007 añade
-`mt_models` para las tres versiones del modelo de bienvenida y la función que activa
-una sola a la vez.
+monitor use una cuenta aunque quede a su nombre. La 004 añade el rol `monitor` y el
+estado activo de cada persona. La 005 añade objetivos, asignaciones, actividad
+e ideas. La 006 añade el enlace de repositorio opcional por objetivo y deja que los
+devs vean el nombre de quien propuso una idea. La 007 añade `mt_models` para las
+tres versiones del modelo de bienvenida y la función que activa una sola a la vez.
+La 008 añade el diagnóstico de permisos. La 009 permite leer el modelo activo sin
+sesión para la bienvenida. La 010 asegura la columna `poster_url` en instalaciones
+que ya tenían `mt_models`.
 
 ### 2. Crear la primera persona que administra
 
@@ -275,7 +297,8 @@ service role. La función lo usa como respaldo. En local, ejecuta la función co
 
 ## Uso
 
-1. Entra en `login.html` con tu correo y contraseña.
+1. Abre menutech.org, mira la bienvenida y pulsa **Comenzar**. Si no tienes
+   sesión, entra con tu correo y contraseña.
 2. El chat abre la cuenta que te corresponde. Quien administra puede cambiar entre
    todas; cada usuario solo tiene la suya.
 3. Elige el repositorio en la barra lateral. Se cargan todos los de esa cuenta de
@@ -302,17 +325,19 @@ a la vez. No hay contadores ni resúmenes: solo la lista y su estado.
 - Cada dev ve solo sus objetivos en el panel. Pulsa **Enviar a revisión** cuando
   termina. En `monitoreo.html` el superadmin **Aprueba** o **Devuelve**; al aprobar,
   el título se tacha.
-- Admin y superadmin despliegan el panel y cambian de dev con pestañas. Dentro de
-  cada dev aparecen sus pendientes, lo enviado a revisión y lo finalizado. El admin
-  solo observa.
+- En el chat, admin y superadmin pueden cambiar de dev con pestañas. Dentro de cada
+  dev aparecen sus pendientes, lo enviado a revisión y lo finalizado. El admin solo
+  observa.
 - Cualquier perfil activo excepto `monitor` escribe ideas en el panel derecho. Cada
   idea muestra su autor y la fecha, y se puede filtrar por autor. En
   `monitoreo.html` el superadmin aprueba una idea (crea el objetivo con repositorio
   y devs) o la descarta. El autor puede borrar la suya mientras siga nueva.
 - `monitoreo.html` es la misma página para el superadmin, el admin y el monitor.
-  Muestra las pestañas de cada dev con sus fechas y estados. El superadmin aprueba
-  o devuelve; admin y monitor solo miran. El monitor no ve el chat, las cuentas, las
-  claves ni las ideas.
+  Por defecto muestra a todos los devs a la vez, cada uno una sola vez, con sus
+  objetivos, fechas y estado. Al pulsar un dev se filtra solo a esa persona; **Todos**
+  vuelve al reporte completo. Solo aparecen devs, nunca admin ni superadmin.
+- Solo el superadmin aprueba o devuelve objetivos e ideas. El monitor no ve el
+  chat, las cuentas, las claves ni las ideas.
 
 ## Permisos y seguridad
 
@@ -323,7 +348,7 @@ a la vez. No hay contadores ni resúmenes: solo la lista y su estado.
 - El superadmin puede leer y usar todas las cuentas.
 - Un admin ve las cuentas de los devs y su espejo, pero no puede usar una cuenta ni
   obtener su clave.
-- Un monitor no ve cuentas, conversaciones, claves ni ideas; solo el panel de
+- Un monitor no ve cuentas, conversaciones, claves ni ideas; solo el reporte de
   objetivos.
 - Un dev solo puede cambiar su propia asignación entre `pendiente` y `en_revision`.
   La base rechaza cualquier intento de aprobarse o de tocar la fila de otra persona.
@@ -337,15 +362,16 @@ a la vez. No hay contadores ni resúmenes: solo la lista y su estado.
 
 ```text
 docs/
-  index.html                    bienvenida 3D y botón Comenzar (raíz)
+  index.html                    bienvenida 3D, póster y botón Comenzar (raíz)
+  login.html                    acceso con correo y contraseña
+  bienvenida.html               redirección a index.html (enlaces antiguos)
   chat.html                     chat
-  login.html                    acceso
-  monitoreo.html                revisión de objetivos e ideas y reporte
-  bienvenida.html               redirección a la raíz (enlaces antiguos)
+  monitoreo.html                reporte de devs y aprobación de objetivos e ideas
   objetivos.html                redirección a monitoreo.html (enlaces antiguos)
   configuracion.html            administración, objetivos y modelo de bienvenida
   sw.js                         caché del visor y los modelos
   assets/styles.css             tema claro con naranja
+  assets/personaje.svg          póster 2D por defecto de la bienvenida
   assets/js/core.js             Supabase, auth, RLS, Vault, cliente OpenHands, formato
   assets/js/login.js            página de acceso
   assets/js/bienvenida.js       mensajes, calidad y destino por rol
@@ -371,6 +397,7 @@ supabase/
   migrations/007_menutech_models.sql
   migrations/008_menutech_diagnose.sql
   migrations/009_menutech_public_model.sql
+  migrations/010_menutech_poster.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql

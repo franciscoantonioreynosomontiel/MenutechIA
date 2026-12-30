@@ -1,8 +1,8 @@
 -- Lectura pública del modelo activo de la bienvenida.
 --
--- La bienvenida se abre en menutech.org antes de iniciar sesión. Solo se expone
--- la fila activa de mt_models (URLs de los archivos del modelo); las escrituras
--- siguen siendo exclusivas del superadmin.
+-- La bienvenida se abre después del login, pero el modelo se lee sin depender del
+-- perfil. Solo se expone la fila activa de mt_models (URLs de los archivos del
+-- modelo); las escrituras siguen siendo exclusivas del superadmin.
 
 grant select on table public.mt_models to anon;
 

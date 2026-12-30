@@ -616,6 +616,13 @@ export async function dbActivateModel(id) {
   if (error) throw error;
 }
 
+export async function dbSetModelPoster(id, posterUrl) {
+  const { error } = await AUTH.from('mt_models')
+    .update({ poster_url: posterUrl })
+    .eq('id', id);
+  if (error) throw error;
+}
+
 export async function dbDeleteModel(id) {
   const { error } = await AUTH.from('mt_models').delete().eq('id', id);
   if (error) throw error;
