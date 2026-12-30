@@ -451,10 +451,21 @@ export async function loadProfiles() {
   return data ?? [];
 }
 
+const ACCOUNT_COLUMNS =
+  'id,label,slug,owner_id,base_url,github_login,default_repository,git_provider_id,auto_main,is_active,vault_secret_name,created_at';
+const ACCOUNT_COLUMNS_LEGACY =
+  'id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,vault_secret_name,created_at';
+
 export async function loadAccounts() {
-  const { data, error } = await AUTH.from('mt_openhands_accounts')
-    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,vault_secret_name,created_at')
+  let { data, error } = await AUTH.from('mt_openhands_accounts')
+    .select(ACCOUNT_COLUMNS)
     .order('created_at', { ascending: true });
+  if (error && /git_provider_id|column .* does not exist|schema cache/i.test(String(error.message ?? ''))) {
+    ({ data, error } = await AUTH.from('mt_openhands_accounts')
+      .select(ACCOUNT_COLUMNS_LEGACY)
+      .order('created_at', { ascending: true }));
+    data = (data ?? []).map((account) => ({ ...account, git_provider_id: null }));
+  }
   if (error) throw error;
   return data ?? [];
 }

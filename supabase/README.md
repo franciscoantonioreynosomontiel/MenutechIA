@@ -45,6 +45,7 @@ supabase/migrations/009_menutech_public_model.sql
 supabase/migrations/010_menutech_poster.sql
 supabase/migrations/011_menutech_activity.sql
 supabase/migrations/012_menutech_delete_conversations.sql
+supabase/migrations/013_menutech_git_provider.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que

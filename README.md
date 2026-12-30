@@ -163,6 +163,7 @@ supabase/migrations/009_menutech_public_model.sql
 supabase/migrations/010_menutech_poster.sql
 supabase/migrations/011_menutech_activity.sql
 supabase/migrations/012_menutech_delete_conversations.sql
+supabase/migrations/013_menutech_git_provider.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
@@ -253,6 +254,11 @@ GitHub en **Settings → Integrations**.
 En **Configuración** puedes pulsar **Cargar repositorios** en la tarjeta de cada
 cuenta si quieres fijar uno por defecto. En el chat, cada persona puede cambiarlo por
 cualquier otro repositorio de su GitHub.
+
+Si una cuenta tiene **varias conexiones de GitHub**, pulsa **Cargar conexiones** y
+elige en **Conexión de repositorios** la que tenga permiso de escritura. El chat
+usará esa conexión exacta; si no eliges ninguna, usa la última como respaldo. Esto
+evita que la conversación arranque con una conexión de solo lectura.
 
 ### 6. Configurar el modelo de bienvenida
 
@@ -407,6 +413,7 @@ supabase/
   migrations/010_menutech_poster.sql
   migrations/011_menutech_activity.sql
   migrations/012_menutech_delete_conversations.sql
+  migrations/013_menutech_git_provider.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql

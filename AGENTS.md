@@ -80,6 +80,7 @@ supabase/migrations/009_menutech_public_model.sql
 supabase/migrations/010_menutech_poster.sql
 supabase/migrations/011_menutech_activity.sql
 supabase/migrations/012_menutech_delete_conversations.sql
+supabase/migrations/013_menutech_git_provider.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/functions/delete-asset/index.ts
@@ -96,7 +97,9 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
 - `mt_profiles(id, email, display_name, role, is_active)`; `id` referencia
   `auth.users`. `role` es interno (`superadmin`, `admin`, `dev`, `monitor`).
 - `mt_openhands_accounts(id, label, slug, owner_id, base_url, vault_secret_name,
-  github_login, default_repository, auto_main, is_active)`.
+  github_login, default_repository, git_provider_id, auto_main, is_active)`.
+  `git_provider_id` fija cuál conexión de repositorios usa la cuenta cuando hay
+  varias del mismo tipo.
   `base_url` restringido a `https://app.all-hands.dev`.
 - `mt_conversations(id, account_id, oh_conversation_id, title,
   execution_status, selected_repository, ...)`.
@@ -159,6 +162,9 @@ Funciones clave:
 3. Al abrir una cuenta usable, pide la clave a `mt_account_key` con un cargador
    cacheado. El chat abre siempre la cuenta principal del superadmin (etiqueta con
    “principal” o la primera); no consulta el estado de claves de todas las cuentas.
+   Antes de crear una conversación comprueba que la clave pertenece al login
+   configurado y usa la conexión de repositorios elegida en la tarjeta; si hay
+   varias, la última queda como respaldo.
 4. El chat carga repositorios e historial en paralelo y muestra un selector de
    repositorio. Configuración solo puede fijar un `default_repository` opcional; el
    usuario puede cambiarlo. La conversación usa el repositorio elegido en
@@ -514,7 +520,8 @@ desbordamiento y las rutas nuevas.
    `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql`,
    `007_menutech_models.sql`, `008_menutech_diagnose.sql`,
    `009_menutech_public_model.sql`, `010_menutech_poster.sql`,
-   `011_menutech_activity.sql` y `012_menutech_delete_conversations.sql`.
+   `011_menutech_activity.sql`, `012_menutech_delete_conversations.sql` y
+   `013_menutech_git_provider.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al

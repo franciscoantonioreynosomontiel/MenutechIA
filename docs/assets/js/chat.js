@@ -844,17 +844,28 @@ async function startNewConversation(text) {
   const provider = repoProvider(repository, account, state.conversation?.git_provider);
   const branch = repoBranch(repository, account);
 
+  const expectedLogin = String(account.github_login ?? '').replace(/^@/, '').toLowerCase();
+  if (expectedLogin) {
+    const info = await client.gitInfo().catch(() => null);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
+    if (info?.login && info.login.toLowerCase() !== expectedLogin) {
+      toast(
+        `La clave de esta tarjeta es de @${info.login}, no de @${expectedLogin}. Corrige la clave en Configuración.`,
+        { type: 'error', timeout: 9000 },
+      );
+      return;
+    }
+  }
+
   let providerId = null;
   if (provider) {
-    let providers = state.providersByAccount.get(account.id);
-    if (!providers) {
-      try {
-        providers = await loadGitProviders(client, account);
-      } catch {
-        providers = [];
-      }
-      if (epoch !== applyEpoch || state.account?.id !== accountId) return;
+    let providers = null;
+    try {
+      providers = await loadGitProviders(client, account, { force: true });
+    } catch {
+      providers = state.providersByAccount.get(account.id) ?? [];
     }
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     const matches = providers.filter((item) => item.provider_type === provider);
     const ready = matches.filter((item) => item.connected && !item.needs_reconnect);
     if (!ready.length && matches.length) {
@@ -863,7 +874,18 @@ async function startNewConversation(text) {
       });
       return;
     }
-    if (ready.length === 1) providerId = ready[0].id;
+    const selectedId = account.git_provider_id == null ? null : Number(account.git_provider_id);
+    if (selectedId) {
+      if (ready.length && !ready.some((item) => item.id === selectedId)) {
+        toast('La conexión elegida para esta cuenta no está activa. Revísala en Configuración.', { type: 'error' });
+        return;
+      }
+      providerId = selectedId;
+    } else if (ready.length === 1) {
+      providerId = ready[0].id;
+    } else if (ready.length > 1) {
+      providerId = ready[ready.length - 1].id;
+    }
   }
 
   state.starting = true;
@@ -1202,7 +1224,7 @@ async function applyAccount(account) {
       await Promise.all([
         loadRepositories(epoch),
         loadHistory(epoch),
-        loadGitProviders(state.client, account).catch(() => []),
+        loadGitProviders(state.client, account, { force: true }).catch(() => []),
       ]);
       if (epoch !== applyEpoch) return;
     } catch {
