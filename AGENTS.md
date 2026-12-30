@@ -166,8 +166,9 @@ Funciones clave:
    redirige a `login.html` antes de mostrar la bienvenida. Tras entrar, `login.html`
    vuelve a `index.html`; la bienvenida aparece entonces con el botón **Comenzar**.
    **Comenzar** lleva al `chat.html`; si el superadmin no tiene cuenta principal, a
-   Configuración; si el perfil es `monitor`, a `monitoreo.html`. `bienvenida.html`
-   redirige a la raíz.
+   Configuración; si el perfil es `monitor`, a `monitoreo.html`. La cabecera de la
+   bienvenida muestra **Monitoreo** a superadmin, admin y monitor, y
+   **Configuración** solo al superadmin. `bienvenida.html` redirige a la raíz.
 2. `chat.html` asegura el perfil y carga solo las cuentas visibles por RLS.
 3. Al abrir una cuenta usable, pide la clave a `mt_account_key` con un cargador
    cacheado. El chat abre siempre la cuenta principal del superadmin (etiqueta con

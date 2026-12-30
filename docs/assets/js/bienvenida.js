@@ -1,6 +1,7 @@
 import {
   CONFIG,
   getAuthContext,
+  isAdmin,
   isMonitor,
   isSuperadmin,
   loadAccounts,
@@ -21,6 +22,8 @@ const DEFAULT_MODELS = ['assets/models/asistente.glb', 'assets/models/asistente.
 
 const nodes = {
   user: document.getElementById('welcome-user'),
+  review: document.getElementById('welcome-review'),
+  config: document.getElementById('welcome-config'),
   logout: document.getElementById('welcome-logout'),
   start: document.getElementById('welcome-start'),
   bubble: document.getElementById('welcome-bubble'),
@@ -395,6 +398,8 @@ async function boot() {
   showMessage(0);
 
   nodes.user.textContent = ctx.profile.display_name || ctx.profile.email || '';
+  nodes.review?.classList.toggle('hidden', !(isSuperadmin(ctx.profile) || isAdmin(ctx.profile) || isMonitor(ctx.profile)));
+  nodes.config?.classList.toggle('hidden', !isSuperadmin(ctx.profile));
   nodes.logout.classList.remove('hidden');
   nodes.logout.addEventListener('click', async () => {
     try {

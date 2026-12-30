@@ -43,7 +43,7 @@ export const AUTH =
     : null);
 
 export function roleOf(profile) {
-  return profile?.role ?? 'dev';
+  return String(profile?.role ?? 'dev').trim().toLowerCase();
 }
 
 export function isSuperadmin(profile) {
