@@ -121,13 +121,17 @@ Funciones clave:
 5. El perfil `admin` no pide clave; lee `mt_conversations`/`mt_messages` como espejo.
 6. El navegador del usuario sincroniza un espejo limpio de mensajes para que el
    perfil `admin` vea la actividad sin recibir la clave.
-7. Configuración tiene dos secciones: **Usuarios** (alta con rol; editar nombre,
-   correo o contraseña; cambiar rol; desconectar/reconectar; eliminar) y **Cuentas**.
-   Solo la ve el superadmin. Al principio solo aparece la tarjeta principal; al
-   crear un `dev` se crea su ficha y el superadmin completa nombre de la tarjeta,
-   usuario, clave, cuenta de repositorios, repositorio por defecto y modo
-   automático. La principal se marca con una etiqueta y no se puede desasignar. La
-   clave se pega en la tarjeta y se guarda con `mt_set_secret`; no hay SQL visible.
+7. Configuración es una sola página con el alta de usuarios arriba (nombre, correo,
+   contraseña y rol) y una cuadrícula de tarjetas compactas debajo, una por persona.
+   Solo la ve el superadmin. Al crear un `dev` aparece su tarjeta con la cuenta; el
+   superadmin completa ahí la cuenta de repositorios, la clave, el repositorio por
+   defecto y el modo automático, y desde el pie cambia el rol, edita nombre, correo
+   o contraseña, desconecta/reconecta y elimina. La tarjeta principal del superadmin
+   se marca con una etiqueta y no se puede desasignar. La clave se pega en la
+   tarjeta y se guarda con `mt_set_secret`; no hay SQL visible. Al crear la cuenta
+   no se envía correo: la Edge Function la confirma con `email_confirm: true`.
+   Eliminar un `dev` borra primero su tarjeta de cuenta (con su historial) y luego
+   el usuario, tras confirmarlo.
 8. El chat no tiene botones de PR ni de main. El asistente trabaja, resume y
    pregunta en la conversación si se quiere preparar la propuesta de cambios. El
    modo automático añade `system_message_suffix` para push directo a la rama
@@ -201,8 +205,10 @@ Funciones clave:
   avatares, tachado y animaciones. No añadir contadores, resúmenes ni párrafos
   explicativos. Las etiquetas cortas (`Pendiente`, `En revisión`, `Completado`)
   sí son válidas.
-- Configuración es privada del superadmin. No mostrar su enlace a nadie más y no
-  pintar tarjetas de cuentas sin usuario `dev`; la principal sempre existe.
+- Configuración es privada del superadmin. No mostrar su enlace a nadie más. La
+  cuadrícula pinta una tarjeta por persona: la del superadmin (cuenta principal) y
+  una por `dev` con su cuenta. `admin` y `monitor` tienen tarjeta sin cuenta porque
+  nunca usan claves. La principal siempre existe.
 - La seguridad de objetivos e ideas está en RLS y en `mt_guard_assignee_changes`;
   no confiar en ocultar botones en el HTML.
 - No tocar tablas existentes del proyecto Supabase. Todo lo nuevo usa `mt_`.
@@ -212,7 +218,9 @@ Funciones clave:
   segura. Usa `manage-users` o Authentication. `create-user` queda como respaldo.
 - No permitir que el superadmin se elimine, se desconecte o se quite el acceso a sí
   mismo; la migración 004 además impide dejar el sistema sin un superadmin activo.
-- Un usuario con cuentas asignadas no se elimina hasta reasignarlas.
+- Al eliminar un `dev`, la interfaz borra primero sus tarjetas de cuenta (cascade
+  de conversaciones) y luego el usuario, después de confirmarlo. La cuenta principal
+  del superadmin nunca se borra porque no se puede eliminar a sí mismo.
 - Interfaz y textos en español, tema claro con naranja.
 - El chat solo pinta `MessageEvent` de usuario/asistente. Ocultar `ActionEvent`,
   `ObservationEvent`, terminal, bloques de código, rutas absolutas y errores crudos.
@@ -235,17 +243,18 @@ servidor local que simula Supabase y OpenHands:
   Vault y Edge Function `manage-users` (con respaldo `create-user`).
 - OpenHands falso: `users/me`, repositorios, conversaciones, start-tasks, eventos y
   send-message.
-- Escenarios: superadmin (tarjeta principal, ficha automática al crear dev,
-  asignar usuario/cuenta de repositorios, clave, switch auto, chat con
-  repositorio, alta con rol, cambio de rol, editar, desconectar/reconectar y
-  eliminar), usuario normal (solo su cuenta, selector de repositorio, sin
-  Configuración), admin (espejo, sin composer), login, móvil.
+- Escenarios: superadmin (tarjeta principal, tarjeta automática al crear dev con
+  cuenta de repositorios, clave, switch auto, chat con repositorio, alta con rol,
+  cambio de rol, editar, desconectar/reconectar y eliminar), usuario normal (solo
+  su cuenta, selector de repositorio, sin Configuración), admin (espejo, sin
+  composer), login, móvil.
 - Paneles: superadmin crea con chips y enlace de repositorio, aprueba y la
   tarjeta se tacha; dev ve solo sus objetivos y envía a revisión; admin ve las
   pestañas de devs sin acciones; monitor ve el panel completo con fechas y estado
   de conexión, sin chat ni ideas; ideas con autor y filtro; móvil sin
   desbordamiento horizontal. Configuración muestra solo la tarjeta principal
-  cuando no hay devs y una ficha por dev cuando existen.
+  cuando no hay devs y una tarjeta compacta por persona cuando existen, sin ocupar
+  toda la fila; la de `admin`/`monitor` no pinta cuenta.
 - La base se prueba con PostgreSQL real y stubs de `auth`/`vault`: RLS por rol,
   `mt_create_objective`, transiciones de estado, eventos y borrado. El script vive
   en `/tmp/mtpgt` (no se versiona) y debe terminar con `ALL TESTS PASSED`.
@@ -278,9 +287,9 @@ privada y el cajón móvil.
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
    crear un `dev` aparece su ficha automáticamente.
-4. En Configuración, completar cada ficha de dev: nombre de la tarjeta, usuario,
-   cuenta de repositorios, clave y pulsar **Guardar clave**. La principal del
-   superadmin ya existe.
+4. En Configuración, completar la tarjeta de cada dev: nombre de la tarjeta, cuenta
+   de repositorios, clave y pulsar **Guardar clave**. La principal del superadmin ya
+   existe.
 5. Conectar la cuenta de repositorios dentro de cada cuenta interna. En
    Configuración se puede fijar un repositorio por defecto; en el chat cada persona
    elige el suyo.

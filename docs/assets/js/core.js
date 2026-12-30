@@ -347,6 +347,11 @@ export async function dbUpdateAccount(id, payload) {
   return data;
 }
 
+export async function dbDeleteAccount(id) {
+  const { error } = await AUTH.from('mt_openhands_accounts').delete().eq('id', id);
+  if (error) throw error;
+}
+
 export async function dbSetSecret(name, secret) {
   const { error } = await AUTH.rpc('mt_set_secret', { p_name: name, p_secret: secret });
   if (error) throw error;

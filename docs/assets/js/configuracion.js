@@ -1,12 +1,12 @@
 import {
   AUTH,
   OhClient,
-  accountLabel,
   cleanBrandText,
   confirmAction,
   createKeyLoader,
   dbCreateAccount,
   dbCreateUser,
+  dbDeleteAccount,
   dbDeleteUser,
   dbSetSecret,
   dbSetUserActive,
@@ -21,7 +21,6 @@ import {
   loadAccountSecrets,
   loadAccounts,
   loadProfiles,
-  ownerOf,
   signOut,
   toast,
 } from './core.js';
@@ -36,9 +35,8 @@ const nodes = {
   userRole: document.getElementById('user-role'),
   userSubmit: document.getElementById('user-submit'),
   userError: document.getElementById('user-error'),
-  userList: document.getElementById('user-list'),
-  accountList: document.getElementById('account-list'),
-  accountsRefresh: document.getElementById('accounts-refresh'),
+  userGrid: document.getElementById('user-grid'),
+  usersRefresh: document.getElementById('users-refresh'),
 };
 
 let ctx = null;
@@ -71,20 +69,19 @@ function isMainAccount(account) {
   return Boolean(account) && account.id === mainAccount()?.id;
 }
 
-function orderedAccounts() {
-  return [...accounts].sort((a, b) => {
-    if (isMainAccount(a) !== isMainAccount(b)) return isMainAccount(a) ? -1 : 1;
-    return String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''));
+const ROLE_ORDER = { superadmin: 0, dev: 1, admin: 2, monitor: 3 };
+
+function sortedProfiles() {
+  return [...profiles].sort((a, b) => {
+    const diff = (ROLE_ORDER[a.role] ?? 4) - (ROLE_ORDER[b.role] ?? 4);
+    return diff || profileName(a).localeCompare(profileName(b), 'es');
   });
 }
 
-function devOwnerIds() {
-  return new Set(profiles.filter((profile) => profile.role === 'dev').map((profile) => profile.id));
-}
-
-function visibleAccounts() {
-  const owners = devOwnerIds();
-  return orderedAccounts().filter((account) => isMainAccount(account) || owners.has(account.owner_id));
+function accountFor(profile) {
+  if (profile.id === ctx?.profile?.id) return mainAccount();
+  if (profile.role !== 'dev') return null;
+  return accounts.find((account) => account.owner_id === profile.id) ?? null;
 }
 
 function slugify(value) {
@@ -143,51 +140,23 @@ async function ensureMainCard() {
 
 async function ensureDevCards() {
   const owners = new Set(accounts.map((account) => account.owner_id));
+  const failed = [];
   for (const profile of profiles) {
     if (profile.role !== 'dev' || owners.has(profile.id)) continue;
     try {
       const created = await createCardFor(profile);
       if (created) accounts.push(created);
     } catch {
-      // La ficha se puede completar más tarde desde Configuración.
+      failed.push(profileName(profile));
     }
   }
-}
-
-function ownerName(profile) {
-  return cleanBrandText(profile?.display_name || profile?.email || 'Usuario');
-}
-
-function displayOwner(account) {
-  if (!isMainAccount(account) && account.owner_id === ctx?.profile?.id) return null;
-  return ownerOf(account, profiles);
+  return failed;
 }
 
 function assignedApiNames(profileId) {
   return accounts
     .filter((account) => account.owner_id === profileId && (isMainAccount(account) || profileId !== ctx?.profile?.id))
-    .map((account) => cleanBrandText(account.label || accountLabel(account)));
-}
-
-function ownerOptions(account) {
-  if (isMainAccount(account)) {
-    const owner = displayOwner(account);
-    return `<option value="${escapeHtml(account.owner_id ?? '')}" selected>${escapeHtml(owner ? ownerName(owner) : 'Tú')}</option>`;
-  }
-
-  const current = account.owner_id === ctx?.profile?.id ? '' : account.owner_id;
-  const options = ['<option value="">Sin asignar</option>'];
-  for (const profile of profiles) {
-    if (profile.role !== 'dev') continue;
-    options.push(
-      `<option value="${escapeHtml(profile.id)}" ${profile.id === current ? 'selected' : ''}>${escapeHtml(ownerName(profile))}</option>`,
-    );
-  }
-  if (current && !profiles.some((profile) => profile.id === current && profile.role === 'dev')) {
-    const profile = profiles.find((item) => item.id === current);
-    if (profile) options.push(`<option value="${escapeHtml(profile.id)}" selected>${escapeHtml(ownerName(profile))}</option>`);
-  }
-  return options.join('');
+    .map((account) => cleanBrandText(account.label || 'Cuenta'));
 }
 
 const ROLE_LABELS = { superadmin: 'Superadmin', admin: 'Admin', dev: 'Dev', monitor: 'Monitor' };
@@ -236,48 +205,35 @@ function userEditor(profile) {
     </div>`;
 }
 
-function renderUsers() {
-  nodes.userList.innerHTML = '';
-  if (!profiles.length) {
-    nodes.userList.append(el('<p class="hint">Todavía no hay usuarios.</p>'));
-    return;
-  }
+function initialsOf(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '?';
+  if (text.includes('@') && !text.includes(' ')) return text.slice(0, 2).toUpperCase();
+  return text
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+}
 
-  for (const profile of profiles) {
-    const id = escapeHtml(profile.id);
-    const isMe = profile.id === ctx.profile.id;
-    const manageable = canManageProfile(profile);
-    const editable = isMe || manageable;
-    const active = profile.is_active !== false;
-    const apis = assignedApiNames(profile.id);
-    const role = profile.role ?? 'dev';
+function colorOf(value) {
+  let hash = 0;
+  for (const char of String(value ?? '')) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % 6;
+}
 
-    const row = el(`
-      <div class="user-row" data-user="${id}">
-        <div class="user-main">
-          <div class="user-name">
-            ${escapeHtml(profileName(profile))}${isMe ? ' · Tú' : ''}
-            <span class="pill">${escapeHtml(roleLabel(role))}</span>
-            ${active ? '' : '<span class="pill is-error">Desconectado</span>'}
-          </div>
-          <div class="user-sub">${escapeHtml(profile.email || '')}</div>
-        </div>
-        <span class="user-api">${apis.length ? `Cuenta: ${escapeHtml(apis.join(', '))}` : 'Sin cuenta'}</span>
-        <div class="user-actions">
-          <select data-action="role" data-id="${id}" aria-label="Rol" ${isMe || role === 'superadmin' ? 'disabled' : ''}>
-            ${roleOptions(role)}
-          </select>
-          ${editable ? `<button class="btn btn-sm btn-ghost" type="button" data-action="edit" data-id="${id}">Editar</button>` : ''}
-          ${manageable ? `
-            <button class="btn btn-sm btn-ghost" type="button" data-action="toggle" data-id="${id}">${active ? 'Desconectar' : 'Conectar'}</button>
-            <button class="btn btn-sm btn-danger" type="button" data-action="delete" data-id="${id}">Eliminar</button>
-          ` : ''}
-        </div>
-        ${editable ? userEditor(profile) : ''}
-      </div>
-    `);
-    nodes.userList.append(row);
-  }
+function avatarOf(profile) {
+  const name = profileName(profile);
+  return `<span class="avatar av-${colorOf(name)}">${escapeHtml(initialsOf(name))}</span>`;
+}
+
+function cardStatus(profile, account) {
+  if (profile.is_active === false) return '<span class="pill is-error">Desconectado</span>';
+  if (!account) return '';
+  return keyStatus.get(account.id)
+    ? '<span class="pill is-ok">Lista</span>'
+    : '<span class="pill is-warn">Falta clave</span>';
 }
 
 function findProfile(id) {
@@ -285,7 +241,7 @@ function findProfile(id) {
 }
 
 function editorFor(id) {
-  return [...nodes.userList.querySelectorAll('.user-editor')].find((node) => node.dataset.editor === id) ?? null;
+  return [...nodes.userGrid.querySelectorAll('.user-editor')].find((node) => node.dataset.editor === id) ?? null;
 }
 
 function openEditor(id, open) {
@@ -316,23 +272,6 @@ function repoOptions(account) {
   ].join('');
 }
 
-function accountStatus(account, hasKey) {
-  if (!hasKey) return { label: 'Falta clave', className: 'is-warn' };
-  return { label: 'Lista', className: 'is-ok' };
-}
-
-function repoBlock(account, hasKey) {
-  if (!hasKey) return '<p class="hint">Guarda la clave para cargar los repositorios.</p>';
-  return `
-    <div class="repo-row">
-      <label class="repo-field">
-        <span>Repositorio por defecto</span>
-        <select data-action="repo" data-id="${escapeHtml(account.id)}">${repoOptions(account)}</select>
-      </label>
-      <button class="btn btn-sm" type="button" data-action="repos" data-id="${escapeHtml(account.id)}">Cargar repositorios</button>
-    </div>`;
-}
-
 function keyBlock(account, hasKey, editingKey) {
   const id = escapeHtml(account.id);
   if (hasKey && !editingKey) {
@@ -345,88 +284,111 @@ function keyBlock(account, hasKey, editingKey) {
 
   const label = hasKey ? 'Nueva clave' : 'Clave de la cuenta';
   const placeholder = hasKey ? 'Pega la nueva clave' : 'Pega la clave de la cuenta';
-  const cancel = hasKey
-    ? `<button class="btn btn-sm btn-ghost" type="button" data-action="cancel-key" data-id="${id}">Cancelar</button>`
-    : '';
   return `
-    <div class="key-row">
-      <label class="key-field">
-        <span>${label}</span>
-        <input type="password" data-action="key" data-id="${id}" placeholder="${placeholder}" autocomplete="new-password" spellcheck="false" />
-      </label>
+    <label class="field">
+      <span>${label}</span>
+      <input type="password" data-action="key" data-id="${id}" placeholder="${placeholder}" autocomplete="new-password" spellcheck="false" />
+    </label>
+    <div class="key-actions">
       <button class="btn btn-sm btn-primary" type="button" data-action="save-key" data-id="${id}">Guardar clave</button>
-      ${cancel}
+      ${hasKey ? `<button class="btn btn-sm btn-ghost" type="button" data-action="cancel-key" data-id="${id}">Cancelar</button>` : ''}
     </div>`;
 }
 
-function renderAccounts() {
-  nodes.accountList.innerHTML = '';
-  const list = visibleAccounts();
+function repoBlock(account, hasKey) {
+  if (!hasKey) return '';
+  const id = escapeHtml(account.id);
+  return `
+    <label class="field">
+      <span>Repositorio por defecto</span>
+      <select data-action="repo" data-id="${id}">${repoOptions(account)}</select>
+    </label>
+    <button class="btn btn-sm" type="button" data-action="repos" data-id="${id}">Cargar repositorios</button>`;
+}
+
+function accountBlock(account) {
+  if (!account) return '';
+  const id = escapeHtml(account.id);
+  const hasKey = Boolean(keyStatus.get(account.id));
+  return `
+    <div class="user-card-body">
+      <label class="field">
+        <span>Nombre de la tarjeta</span>
+        <input data-action="label" data-id="${id}" value="${escapeHtml(account.label ?? '')}" maxlength="80" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>Cuenta de repositorios</span>
+        <input data-action="github" data-id="${id}" value="${escapeHtml(account.github_login || '')}" placeholder="@usuario" autocomplete="off" />
+      </label>
+      ${keyBlock(account, hasKey, keyEdit.has(account.id))}
+      ${repoBlock(account, hasKey)}
+      <label class="switch-field">
+        <span class="switch-title">Publicar directo en la rama principal</span>
+        <input class="switch" type="checkbox" data-action="auto" data-id="${id}" ${account.auto_main ? 'checked' : ''} />
+      </label>
+    </div>`;
+}
+
+function cardFooter(profile, manageable) {
+  const id = escapeHtml(profile.id);
+  const active = profile.is_active !== false;
+  return `
+    <footer class="user-card-foot">
+      <select data-action="role" data-id="${id}" aria-label="Rol" ${manageable ? '' : 'disabled'}>
+        ${roleOptions(profile.role ?? 'dev')}
+      </select>
+      <div class="user-card-actions">
+        <button class="btn btn-sm btn-ghost" type="button" data-action="edit" data-id="${id}">Editar</button>
+        ${manageable ? `
+          <button class="btn btn-sm btn-ghost" type="button" data-action="toggle" data-id="${id}">${active ? 'Desconectar' : 'Conectar'}</button>
+          <button class="btn btn-sm btn-danger" type="button" data-action="delete" data-id="${id}">Eliminar</button>
+        ` : ''}
+      </div>
+    </footer>`;
+}
+
+function userCard(profile) {
+  const id = escapeHtml(profile.id);
+  const account = accountFor(profile);
+  const manageable = canManageProfile(profile);
+  const editable = profile.id === ctx.profile.id || manageable;
+  return el(`
+    <article class="user-card" data-user="${id}">
+      <header class="user-card-head">
+        ${avatarOf(profile)}
+        <div class="user-card-id">
+          <div class="user-card-name">
+            <span class="user-card-title">${escapeHtml(profileName(profile))}</span>
+            ${isMainAccount(account) ? '<span class="pill is-ok">Principal</span>' : ''}
+          </div>
+          <div class="user-card-email">${escapeHtml(profile.email || '')}</div>
+        </div>
+        ${cardStatus(profile, account)}
+      </header>
+      ${accountBlock(account)}
+      ${cardFooter(profile, manageable)}
+      ${editable ? userEditor(profile) : ''}
+    </article>
+  `);
+}
+
+function renderCards() {
+  nodes.userGrid.innerHTML = '';
+  const list = sortedProfiles();
   if (!list.length) {
-    nodes.accountList.append(el('<p class="hint">No hay cuentas.</p>'));
+    nodes.userGrid.append(el('<p class="hint">Todavía no hay usuarios.</p>'));
     return;
   }
-
-  for (const account of list) {
-    const main = isMainAccount(account);
-    const owner = displayOwner(account);
-    const hasKey = Boolean(keyStatus.get(account.id));
-    const status = accountStatus(account, hasKey);
-
-    const card = el(`
-      <article class="account-card ${main ? 'is-main' : ''}">
-        <div class="account-top">
-          <div>
-            <div class="account-name">
-              ${escapeHtml(cleanBrandText(account.label || accountLabel(account)))}
-              ${main ? '<span class="pill is-ok">Principal</span>' : ''}
-            </div>
-            <div class="account-owner">Usuario: ${escapeHtml(owner ? ownerName(owner) : 'Sin asignar')}</div>
-          </div>
-          <span class="pill ${status.className}">${status.label}</span>
-        </div>
-
-        <div class="account-fields">
-          <label class="field">
-            <span>Nombre de la tarjeta</span>
-            <input data-action="label" data-id="${escapeHtml(account.id)}" value="${escapeHtml(account.label ?? '')}" maxlength="80" autocomplete="off" />
-          </label>
-          <label class="field">
-            <span>Usuario</span>
-            <select data-action="owner" data-id="${escapeHtml(account.id)}" ${main ? 'disabled' : ''}>
-              ${ownerOptions(account)}
-            </select>
-          </label>
-          <label class="field">
-            <span>Cuenta de repositorios</span>
-            <input data-action="github" data-id="${escapeHtml(account.id)}" value="${escapeHtml(account.github_login || '')}" placeholder="@usuario" autocomplete="off" />
-          </label>
-        </div>
-
-        ${keyBlock(account, hasKey, keyEdit.has(account.id))}
-        ${repoBlock(account, hasKey)}
-
-        <label class="switch-field">
-          <span class="switch-text">
-            <span class="switch-title">Publicar directo en la rama principal</span>
-            <span class="hint">Si está activo, los cambios se suben directo a la rama principal.</span>
-          </span>
-          <input class="switch" type="checkbox" data-action="auto" data-id="${escapeHtml(account.id)}" ${account.auto_main ? 'checked' : ''} />
-        </label>
-      </article>
-    `);
-    nodes.accountList.append(card);
-  }
+  for (const profile of list) nodes.userGrid.append(userCard(profile));
 }
 
 async function refresh() {
   profiles = await loadProfiles();
   accounts = await loadAccounts();
   await ensureMainCard();
-  await ensureDevCards();
-  if (profiles.some((profile) => profile.role === 'dev' && !accounts.some((account) => account.owner_id === profile.id))) {
-    accounts = await loadAccounts();
-  }
+  const failed = await ensureDevCards();
+  if (failed.length) toast(`No se pudo crear la tarjeta de ${failed.join(', ')}.`, { type: 'error' });
+  accounts = await loadAccounts();
   secrets = await loadAccountSecrets();
   const entries = await Promise.all(
     accounts.map(async (account) => {
@@ -440,8 +402,7 @@ async function refresh() {
   );
   keyStatus = new Map(entries);
   renderNav();
-  renderUsers();
-  renderAccounts();
+  renderCards();
 }
 
 async function handleCreateUser(event) {
@@ -457,15 +418,7 @@ async function handleCreateUser(event) {
     if (!fullName || !email || password.length < 6) {
       throw new Error('Completa nombre, correo y una contraseña de al menos 6 caracteres.');
     }
-    const created = await dbCreateUser({ email, password, full_name: fullName, role });
-    if (role === 'dev' && created?.id) {
-      try {
-        await createCardFor({ id: created.id, display_name: fullName, email });
-        accounts = await loadAccounts();
-      } catch {
-        toast('Usuario creado. Completa su tarjeta abajo.', { type: 'info' });
-      }
-    }
+    await dbCreateUser({ email, password, full_name: fullName, role });
     nodes.userForm.reset();
     nodes.userRole.value = 'dev';
     toast('Usuario creado.', { type: 'success' });
@@ -585,10 +538,18 @@ async function handleUserAction(event) {
   }
 
   if (action === 'delete') {
-    if (!confirmAction(`¿Eliminar a ${profileName(profile)}? Esta acción no se puede deshacer.`)) return;
+    const owned = accounts.filter((account) => account.owner_id === profile.id);
+    const extra = owned.length ? ' También se borrará su tarjeta de cuenta con su historial.' : '';
+    if (!confirmAction(`¿Eliminar a ${profileName(profile)}?${extra} Esta acción no se puede deshacer.`)) return;
     button.disabled = true;
     try {
-      await dbDeleteUser(profile.id);
+      try {
+        await dbDeleteUser(profile.id);
+      } catch (error) {
+        if (!owned.length) throw error;
+        for (const account of owned) await dbDeleteAccount(account.id);
+        await dbDeleteUser(profile.id);
+      }
       toast('Usuario eliminado.', { type: 'success' });
       await refresh();
     } catch (error) {
@@ -648,13 +609,13 @@ async function handleAccountAction(event) {
     await loadReposForAccount(account);
   } else if (button.dataset.action === 'change-key') {
     keyEdit.add(account.id);
-    renderAccounts();
+    renderCards();
     focusKeyInput(account.id);
   } else if (button.dataset.action === 'cancel-key') {
     keyEdit.delete(account.id);
-    renderAccounts();
+    renderCards();
   } else if (button.dataset.action === 'save-key') {
-    const input = button.closest('.account-card')?.querySelector('input[data-action="key"]');
+    const input = button.closest('.user-card')?.querySelector('input[data-action="key"]');
     if (input) await saveAccountKey(account, input, button);
   }
 }
@@ -669,7 +630,7 @@ async function loadReposForAccount(account) {
     const data = await client.gitRepositories();
     const items = data?.items ?? [];
     reposByAccount.set(account.id, items);
-    renderAccounts();
+    renderCards();
     toast(
       items.length
         ? 'Repositorios cargados.'
@@ -678,24 +639,6 @@ async function loadReposForAccount(account) {
     );
   } catch (error) {
     toast(friendlyError(error, 'No se pudieron cargar los repositorios.'), { type: 'error' });
-  }
-}
-
-async function handleOwnerChange(event) {
-  const select = event.target.closest('select[data-action="owner"]');
-  if (!select || select.disabled) return;
-  const account = accounts.find((item) => item.id === select.dataset.id);
-  if (!account) return;
-  const ownerId = select.value || ctx.profile.id;
-  if (ownerId === account.owner_id) return;
-  select.disabled = true;
-  try {
-    await dbUpdateAccount(account.id, { owner_id: ownerId });
-    toast(select.value ? 'Usuario actualizado.' : 'Cuenta sin asignar.', { type: 'success' });
-    await refresh();
-  } catch (error) {
-    select.disabled = false;
-    toast(friendlyError(error, 'No se pudo asignar el usuario.'), { type: 'error' });
   }
 }
 
@@ -780,9 +723,7 @@ async function handleAutoChange(event) {
 }
 
 function handleAccountChange(event) {
-  if (event.target.closest('select[data-action="owner"]')) {
-    handleOwnerChange(event);
-  } else if (event.target.closest('input[data-action="label"]')) {
+  if (event.target.closest('input[data-action="label"]')) {
     handleLabelChange(event);
   } else if (event.target.closest('input[data-action="github"]')) {
     handleGithubChange(event);
@@ -798,25 +739,25 @@ function handleKeyEnter(event) {
   const input = event.target.closest('input[data-action="key"]');
   if (!input) return;
   event.preventDefault();
-  input.closest('.account-card')?.querySelector('button[data-action="save-key"]')?.click();
+  input.closest('.user-card')?.querySelector('button[data-action="save-key"]')?.click();
 }
 
 function bind() {
   nodes.userForm.addEventListener('submit', handleCreateUser);
-  nodes.userList.addEventListener('click', handleUserAction);
-  nodes.userList.addEventListener('change', handleUserChange);
-  nodes.accountList.addEventListener('click', handleAccountAction);
-  nodes.accountList.addEventListener('change', handleAccountChange);
-  nodes.accountList.addEventListener('keydown', handleKeyEnter);
-  nodes.accountsRefresh.addEventListener('click', async () => {
-    nodes.accountsRefresh.disabled = true;
+  nodes.userGrid.addEventListener('click', handleUserAction);
+  nodes.userGrid.addEventListener('click', handleAccountAction);
+  nodes.userGrid.addEventListener('change', handleUserChange);
+  nodes.userGrid.addEventListener('change', handleAccountChange);
+  nodes.userGrid.addEventListener('keydown', handleKeyEnter);
+  nodes.usersRefresh.addEventListener('click', async () => {
+    nodes.usersRefresh.disabled = true;
     try {
       await refresh();
       toast('Datos actualizados.', { type: 'success' });
     } catch (error) {
       toast(friendlyError(error, 'No se pudo actualizar.'), { type: 'error' });
     } finally {
-      nodes.accountsRefresh.disabled = false;
+      nodes.usersRefresh.disabled = false;
     }
   });
   nodes.logout.addEventListener('click', async () => {
