@@ -1,4 +1,4 @@
-const CACHE_NAME = 'menutech-modelos-v1';
+const CACHE_NAME = 'menutech-modelos-v2';
 const MAX_ENTRIES = 90;
 const REVALIDATE_AFTER = 24 * 60 * 60 * 1000;
 
@@ -6,7 +6,7 @@ function isModelAsset(url) {
   if (url.origin === self.location.origin) {
     return (
       url.pathname.includes('/assets/models/') ||
-      /\/assets\/js\/vendor\/(model-viewer|meshopt_decoder|gltf-optimizer)/.test(url.pathname)
+      /\/assets\/js\/vendor\/(model-viewer|meshopt_decoder|gltf-optimizer|draco\/|basis\/)/.test(url.pathname)
     );
   }
   return url.hostname === 'res.cloudinary.com' && /\/(raw|image)\/upload\//.test(url.pathname);

@@ -66,15 +66,28 @@ está en `.gitignore` y no se sube al repositorio.
 
 ## 3. Crear usuarios
 
-**A. Desde la app.** Despliega la Edge Function `manage-users`:
+**A. Desde la app.** Despliega las Edge Functions `manage-users` y
+`delete-asset`:
 
 ```bash
 supabase functions deploy manage-users
+supabase functions deploy delete-asset
 ```
 
 `manage-users` crea, edita, elimina y desconecta usuarios. `create-user` se
 mantiene como respaldo para proyectos que aún no tengan la función nueva
 desplegada; en ese caso el rol se aplica justo después de crear el perfil.
+
+`delete-asset` borra del almacenamiento los archivos de un modelo cuando el
+superadmin pulsa **Quitar**. Necesita tres secretos con las credenciales de la
+cuenta de archivos:
+
+```bash
+supabase secrets set CLOUDINARY_CLOUD_NAME=... CLOUDINARY_API_KEY=... CLOUDINARY_API_SECRET=...
+```
+
+Si la función no está desplegada, la app elimina la ficha del modelo y deja los
+archivos donde estén, sin mostrar un error.
 
 No crees `SUPABASE_SERVICE_ROLE_KEY` en **Edge Functions → Secrets**: es un nombre
 reservado y Supabase lo inyecta solo. Si tu proyecto no lo inyecta, crea
@@ -280,7 +293,8 @@ usa Configuración para explicar el motivo cuando una escritura se rechaza.
 - `base_url` solo acepta `https://app.all-hands.dev` (o con barra final). Si algún
   día usas otro servidor, cambia la restricción `mt_openhands_accounts_base_url_check`.
 - La `service_role` solo se usa dentro de las Edge Functions `manage-users` y
-  `create-user`; nunca en el frontend.
+  `create-user`; nunca en el frontend. La API de la cuenta de archivos solo vive
+  en `delete-asset`.
 - No renombres ni borres las tablas `mt_*` con datos en producción sin hacer copia.
 
 ## Añadir o quitar cuentas

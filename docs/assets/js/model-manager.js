@@ -5,6 +5,7 @@ import {
   dbActivateModel,
   dbCreateModel,
   dbDeleteModel,
+  deleteModelAssets,
   el,
   escapeHtml,
   friendlyError,
@@ -14,13 +15,24 @@ import {
   storageFolder,
   toast,
 } from './core.js';
+import { BLANK_TEXTURE, buildGlb, compressionLabels, mimeOf, readGlb } from './gltf-pack.js';
 
 const VARIANTS = [
   { tier: 'high', maxTextureSize: 2048, quality: 0.86, label: 'alta' },
   { tier: 'medium', maxTextureSize: 1024, quality: 0.82, label: 'media' },
   { tier: 'low', maxTextureSize: 512, quality: 0.78, label: 'baja' },
 ];
-const MAX_SOURCE_BYTES = 140 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+// Por encima de este tamaño recomprimir en el navegador puede agotar la memoria.
+const OPTIMIZE_LIMIT = 150 * 1024 * 1024;
+const USEFUL_FILE = /\.(gltf|glb|bin|png|jpe?g|webp|avif|ktx2)$/i;
+
+function fail(message) {
+  const error = new Error(message);
+  error.ownMessage = true;
+  return error;
+}
 
 const TEMPLATE = `
   <div class="model-manager">
@@ -50,13 +62,13 @@ const TEMPLATE = `
           </span>
           <div class="model-drop-copy">
             <strong>Arrastra aquí los archivos del modelo</strong>
-            <p>El .gltf con su .bin y las texturas, o un solo .glb.</p>
+            <p>El .gltf con su .bin y las texturas, o un solo .glb. También puedes soltar la carpeta completa.</p>
           </div>
           <div class="model-drop-actions">
             <button class="btn btn-sm btn-primary" type="button" data-pick>Elegir archivos</button>
             <button class="btn btn-sm btn-ghost" type="button" data-pick-folder>Elegir carpeta</button>
           </div>
-          <input type="file" accept=".gltf,.glb,.bin,.png,.jpg,.jpeg,.webp" multiple hidden data-input />
+          <input type="file" accept=".gltf,.glb,.bin,.png,.jpg,.jpeg,.webp,.avif,.ktx2" multiple hidden data-input />
           <input type="file" webkitdirectory directory multiple hidden data-folder-input />
         </div>
 
@@ -65,6 +77,8 @@ const TEMPLATE = `
           <span class="model-req" data-req="bin"><span class="model-req-dot" aria-hidden="true"></span>Datos .bin</span>
           <span class="model-req" data-req="textures"><span class="model-req-dot" aria-hidden="true"></span>Texturas</span>
         </div>
+
+        <div class="model-notice hidden" data-notice role="status"></div>
 
         <div class="model-summary hidden" data-summary>
           <span class="model-summary-text" data-summary-text></span>
@@ -76,6 +90,7 @@ const TEMPLATE = `
         <div class="model-help">
           <p><strong>.gltf</strong> necesita el .bin y las texturas.</p>
           <p><strong>.glb</strong> ya incluye todo en un solo archivo.</p>
+          <p>Si el modelo ya viene comprimido (Draco, KTX2 o meshopt), se sube tal cual.</p>
         </div>
 
         <div class="field">
@@ -87,7 +102,7 @@ const TEMPLATE = `
           <button class="btn btn-primary" type="button" data-upload disabled>Comprimir y subir</button>
           <div class="model-storage-copy">
             <span class="model-note" data-storage-note></span>
-            <span class="model-tiers"><span>Alta 2048</span><span>Media 1024</span><span>Baja 512</span></span>
+            <span class="model-tiers" data-tiers><span>Alta 2048</span><span>Media 1024</span><span>Baja 512</span></span>
           </div>
         </div>
 
@@ -136,7 +151,7 @@ function formatBytes(value) {
 function fileKind(name) {
   if (/\.(gltf|glb)$/i.test(name)) return { key: 'model', label: 'Modelo', tone: 'is-model' };
   if (/\.bin$/i.test(name)) return { key: 'bin', label: 'Datos', tone: 'is-bin' };
-  if (/\.(png|jpe?g|webp)$/i.test(name)) return { key: 'texture', label: 'Textura', tone: 'is-texture' };
+  if (/\.(png|jpe?g|webp|avif|ktx2)$/i.test(name)) return { key: 'texture', label: 'Textura', tone: 'is-texture' };
   return { key: 'other', label: 'Archivo', tone: 'is-other' };
 }
 
@@ -187,15 +202,34 @@ function findFile(lookup, uri) {
   return null;
 }
 
-function missingResources(json, files) {
+// Separa los recursos del modelo entre los que están y los que faltan. Las
+// texturas ausentes no bloquean la subida; el bloque binario sí.
+function resourceMaps(json, files) {
   const lookup = fileLookup(files);
-  const missing = [];
-  for (const resource of [...(json.buffers || []), ...(json.images || [])]) {
+  const buffers = new Map();
+  const images = new Map();
+  const missingBuffers = [];
+  const missingImages = [];
+  for (const resource of json?.buffers || []) {
     const uri = resource?.uri;
     if (!uri || /^data:/i.test(uri)) continue;
-    if (!findFile(lookup, uri)) missing.push(fileNameOf(uri));
+    const file = findFile(lookup, uri);
+    if (file) buffers.set(uri, file);
+    else missingBuffers.push(fileNameOf(uri));
   }
-  return [...new Set(missing)];
+  for (const resource of json?.images || []) {
+    const uri = resource?.uri;
+    if (!uri || /^data:/i.test(uri)) continue;
+    const file = findFile(lookup, uri);
+    if (file) images.set(uri, file);
+    else missingImages.push(fileNameOf(uri));
+  }
+  return {
+    buffers,
+    images,
+    missingBuffers: [...new Set(missingBuffers)],
+    missingImages: [...new Set(missingImages)],
+  };
 }
 
 function readJson(file) {
@@ -213,16 +247,53 @@ function readJson(file) {
   });
 }
 
-async function resourceMap(json, files) {
-  const lookup = fileLookup(files);
-  const resources = {};
-  for (const resource of [...(json.buffers || []), ...(json.images || [])]) {
-    const uri = resource?.uri;
-    if (!uri || /^data:/i.test(uri)) continue;
-    const file = findFile(lookup, uri);
-    if (!file) throw new Error(`Falta el archivo ${fileNameOf(uri)}.`);
-    resources[uri] = new Uint8Array(await file.arrayBuffer());
+function readFileBytes(file) {
+  return file.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+}
+
+function withRelativePath(file, path) {
+  try {
+    Object.defineProperty(file, 'webkitRelativePath', { value: path, configurable: true });
+  } catch {
+    // La ruta relativa solo ayuda a encontrar recursos en subcarpetas.
   }
+  return file;
+}
+
+// Al soltar una carpeta el navegador solo entrega la carpeta, así que hay que
+// recorrerla para quedarse con el .gltf, el .bin y las texturas.
+async function filesFromDrop(transfer) {
+  const entries = [...(transfer?.items || [])]
+    .map((item) => (item.kind === 'file' ? item.webkitGetAsEntry?.() : null))
+    .filter(Boolean);
+  if (!entries.length) return [...(transfer?.files || [])];
+
+  const files = [];
+  const walk = async (entry, prefix = '') => {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject)).catch(() => null);
+      if (file) files.push(withRelativePath(file, `${prefix}${entry.name}`));
+      return;
+    }
+    if (!entry.isDirectory) return;
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject)).catch(() => []);
+      if (!batch.length) break;
+      for (const child of batch) await walk(child, `${prefix}${entry.name}/`);
+    }
+  };
+  for (const entry of entries) await walk(entry);
+  return files;
+}
+
+// El optimizador necesita todos los recursos juntos; las texturas que faltan se
+// sustituyen por un PNG blanco para no detener la subida.
+async function optimizerResources(maps) {
+  const resources = {};
+  for (const [uri, file] of maps.buffers) resources[uri] = await readFileBytes(file);
+  for (const [uri, file] of maps.images) resources[uri] = await readFileBytes(file);
+  for (const uri of maps.missingImages) resources[uri] = BLANK_TEXTURE;
   return resources;
 }
 
@@ -311,9 +382,11 @@ export async function mountModelManager({ root, refreshButton }) {
     reqModel: root.querySelector('[data-req="model"]'),
     reqBin: root.querySelector('[data-req="bin"]'),
     reqTextures: root.querySelector('[data-req="textures"]'),
+    notice: root.querySelector('[data-notice]'),
     name: root.querySelector('[data-name]'),
     upload: root.querySelector('[data-upload]'),
     storageNote: root.querySelector('[data-storage-note]'),
+    tiers: root.querySelector('[data-tiers]'),
     storagePill: root.querySelector('[data-storage-pill]'),
     storageState: root.querySelector('[data-storage-state]'),
     progress: root.querySelector('[data-progress]'),
@@ -330,7 +403,14 @@ export async function mountModelManager({ root, refreshButton }) {
     models: [],
     files: [],
     mainFile: null,
-    fileJson: null,
+    json: null,
+    glb: null,
+    bin: null,
+    maps: null,
+    missingImages: [],
+    compression: [],
+    sourceBytes: 0,
+    note: '',
     busy: false,
     dbError: null,
     autoName: '',
@@ -374,7 +454,11 @@ export async function mountModelManager({ root, refreshButton }) {
     nodes.input.disabled = busy;
     nodes.folderInput.disabled = busy;
     nodes.clear.disabled = busy;
-    nodes.upload.textContent = busy ? label || 'Trabajando…' : 'Comprimir y subir';
+    nodes.upload.textContent = busy ? label || 'Trabajando…' : uploadLabel();
+  }
+
+  function uploadLabel() {
+    return usesSingleVersion() ? 'Subir modelo' : 'Comprimir y subir';
   }
 
   function canUpload() {
@@ -382,7 +466,7 @@ export async function mountModelManager({ root, refreshButton }) {
       storageConfigured() &&
         !state.dbError &&
         state.mainFile &&
-        (state.mainFile.name.toLowerCase().endsWith('.glb') || state.fileJson) &&
+        state.json &&
         state.files.length,
     );
   }
@@ -413,8 +497,17 @@ export async function mountModelManager({ root, refreshButton }) {
       nodes.upload.disabled = true;
       return;
     }
-    nodes.storageNote.textContent = 'Se guardarán tres versiones: alta, media y baja.';
+    const single = usesSingleVersion();
+    nodes.storageNote.textContent = single
+      ? 'Se guardará una sola versión, sin recomprimir.'
+      : 'Se guardarán tres versiones: alta, media y baja.';
+    nodes.tiers.classList.toggle('hidden', single);
+    if (!state.busy) nodes.upload.textContent = uploadLabel();
     nodes.upload.disabled = state.busy || !canUpload();
+  }
+
+  function usesSingleVersion() {
+    return Boolean(state.compression.length) || state.sourceBytes > OPTIMIZE_LIMIT;
   }
 
   function renderRequirements() {
@@ -430,6 +523,22 @@ export async function mountModelManager({ root, refreshButton }) {
     nodes.reqTextures.classList.toggle('is-optional', texturesOptional);
     nodes.reqBin.title = isGlb ? 'Opcional cuando usas .glb' : '';
     nodes.reqTextures.title = isGlb ? 'Opcional cuando usas .glb' : '';
+  }
+
+  function renderNotice() {
+    const parts = [];
+    if (state.note) parts.push(state.note);
+    if (state.compression.length) {
+      parts.push(`El modelo ya viene comprimido (${state.compression.join(', ')}). Se sube tal cual, sin recomprimir.`);
+    }
+    if (!state.compression.length && state.sourceBytes > OPTIMIZE_LIMIT) {
+      parts.push('El modelo es muy grande para recomprimirlo; se sube tal cual.');
+    }
+    if (state.missingImages.length) {
+      parts.push(`No se encontraron estas texturas: ${state.missingImages.join(', ')}. Se usarán en blanco.`);
+    }
+    nodes.notice.textContent = parts.join(' ');
+    nodes.notice.classList.toggle('hidden', !parts.length);
   }
 
   function renderSummary(counts) {
@@ -455,23 +564,37 @@ export async function mountModelManager({ root, refreshButton }) {
     const counts = countFiles(state.files);
     renderSummary(counts);
     renderRequirements();
-    for (const file of state.files) {
+    renderNotice();
+    state.files.forEach((file, index) => {
       const kind = fileKind(file.name);
+      const main = file === state.mainFile;
       nodes.files.append(
         el(`
-          <div class="model-file">
+          <div class="model-file${main ? ' is-main' : ''}">
             <span class="model-file-kind ${kind.tone}">${kind.label}</span>
-            <span class="model-file-name">${escapeHtml(file.name)}</span>
+            <span class="model-file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</span>
             <span class="model-file-size">${formatBytes(file.size)}</span>
+            <button class="model-file-remove" type="button" data-remove="${index}" aria-label="Quitar ${escapeHtml(file.name)}" title="Quitar archivo">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
           </div>`),
       );
-    }
+    });
   }
 
   function clearSelection() {
     state.files = [];
     state.mainFile = null;
-    state.fileJson = null;
+    state.json = null;
+    state.glb = null;
+    state.bin = null;
+    state.maps = null;
+    state.missingImages = [];
+    state.compression = [];
+    state.sourceBytes = 0;
+    state.note = '';
     state.autoName = '';
     nodes.input.value = '';
     nodes.folderInput.value = '';
@@ -548,35 +671,53 @@ export async function mountModelManager({ root, refreshButton }) {
     render();
   }
 
-  async function validateFiles(files) {
+  function chooseModel(models) {
+    if (models.length === 1) return models[0];
+    const binary = models.filter((file) => /\.glb$/i.test(file.name));
+    return binary.length === 1 ? binary[0] : models[0];
+  }
+
+  function hasExternalImages(json) {
+    return (json?.images || []).some((image) => image?.uri && !/^data:/i.test(image.uri));
+  }
+
+  async function applySelection(list) {
     setError();
-    const list = [...files];
-    const models = list.filter((file) => /\.(gltf|glb)$/i.test(file.name));
-    if (models.length !== 1) {
-      throw new Error('Elige un solo archivo .gltf o .glb.');
-    }
-    const main = models[0];
-    const total = list.reduce((sum, file) => sum + file.size, 0);
+    const files = [...list].filter((file) => USEFUL_FILE.test(file.name) && file.size > 0);
+    if (!files.length) throw fail('Elige un archivo .gltf o .glb.');
+    const models = files.filter((file) => /\.(gltf|glb)$/i.test(file.name));
+    if (!models.length) throw fail('Falta el archivo .gltf o .glb.');
+    const main = chooseModel(models);
+    const total = files.reduce((sum, file) => sum + file.size, 0);
     if (total > MAX_SOURCE_BYTES) {
-      throw new Error('El modelo es demasiado grande para procesarlo en el navegador.');
+      throw fail(`Los archivos suman ${formatBytes(total)} y el máximo para procesarlos en el navegador es ${formatBytes(MAX_SOURCE_BYTES)}.`);
     }
 
     let json = null;
-    if (main.name.toLowerCase().endsWith('.gltf')) {
+    let glb = null;
+    let bin = null;
+    if (/\.glb$/i.test(main.name)) {
+      glb = await readFileBytes(main);
+      ({ json, bin } = readGlb(glb));
+    } else {
       json = await readJson(main);
-      const missing = missingResources(json, list);
-      if (missing.length) {
-        throw new Error(`Faltan archivos del modelo: ${missing.join(', ')}.`);
-      }
-      const used = [...(json.extensionsUsed || []), ...(json.extensionsRequired || [])];
-      if (used.some((name) => /KHR_draco_mesh_compression|KHR_texture_basisu/i.test(name))) {
-        throw new Error('El modelo ya usa una compresión que no se puede procesar. Expórtalo sin compresión.');
-      }
+    }
+    const maps = resourceMaps(json, files);
+    if (maps.missingBuffers.length) {
+      throw fail(`Falta el archivo de datos ${maps.missingBuffers.join(', ')}. Añadelo y vuelve a intentarlo.`);
     }
 
-    state.files = list;
+    state.files = files;
     state.mainFile = main;
-    state.fileJson = json;
+    state.json = json;
+    state.glb = glb;
+    state.bin = bin;
+    state.maps = maps;
+    state.missingImages = maps.missingImages;
+    state.compression = compressionLabels(json);
+    state.sourceBytes = total;
+    state.note = models.length > 1 ? `Se usará ${main.name}.` : '';
+
     const base = main.name.replace(/\.[^.]+$/, '');
     if (!nodes.name.value || nodes.name.value === state.autoName) {
       nodes.name.value = base;
@@ -589,11 +730,18 @@ export async function mountModelManager({ root, refreshButton }) {
   async function handleInput(files) {
     if (state.busy || !files || !files.length) return;
     try {
-      await validateFiles(files);
+      await applySelection(files);
     } catch (error) {
       state.files = [];
       state.mainFile = null;
-      state.fileJson = null;
+      state.json = null;
+      state.glb = null;
+      state.bin = null;
+      state.maps = null;
+      state.missingImages = [];
+      state.compression = [];
+      state.sourceBytes = 0;
+      state.note = '';
       nodes.input.value = '';
       nodes.folderInput.value = '';
       renderFiles();
@@ -602,16 +750,36 @@ export async function mountModelManager({ root, refreshButton }) {
     }
   }
 
+  async function removeFile(index) {
+    if (state.busy) return;
+    const remaining = state.files.filter((_, position) => position !== index);
+    if (!remaining.some((file) => /\.(gltf|glb)$/i.test(file.name))) {
+      clearSelection();
+      return;
+    }
+    try {
+      await applySelection(remaining);
+    } catch (error) {
+      state.files = remaining;
+      state.mainFile = null;
+      state.json = null;
+      state.glb = null;
+      state.bin = null;
+      state.maps = null;
+      state.missingImages = [];
+      state.compression = [];
+      state.sourceBytes = 0;
+      state.note = '';
+      renderFiles();
+      renderStorage();
+      setError(cleanBrandText(error.message));
+    }
+  }
+
   async function optimizeAll() {
     const { optimizeGltf, optimizeGlb } = await import('./vendor/gltf-optimizer.js');
-    const isGlb = state.mainFile.name.toLowerCase().endsWith('.glb');
-    let resources = null;
-    let glb = null;
-    if (isGlb) {
-      glb = new Uint8Array(await state.mainFile.arrayBuffer());
-    } else {
-      resources = await resourceMap(state.fileJson, state.files);
-    }
+    const isGlb = /\.glb$/i.test(state.mainFile.name);
+    const resources = isGlb ? null : await optimizerResources(state.maps);
 
     const outputs = [];
     for (let index = 0; index < VARIANTS.length; index += 1) {
@@ -636,14 +804,14 @@ export async function mountModelManager({ root, refreshButton }) {
 
       const result = isGlb
         ? await optimizeGlb({
-            glb,
+            glb: state.glb,
             maxTextureSize: variant.maxTextureSize,
             quality: variant.quality,
             meshoptLevel: 'medium',
             onProgress,
           })
         : await optimizeGltf({
-            json: state.fileJson,
+            json: state.json,
             resources,
             maxTextureSize: variant.maxTextureSize,
             quality: variant.quality,
@@ -655,32 +823,83 @@ export async function mountModelManager({ root, refreshButton }) {
     return outputs;
   }
 
+  async function packModel() {
+    if (state.glb && !hasExternalImages(state.json)) return state.glb;
+    const buffers = new Map();
+    for (const [uri, file] of state.maps.buffers) buffers.set(uri, await readFileBytes(file));
+    const images = new Map();
+    for (const [uri, file] of state.maps.images) {
+      images.set(uri, { bytes: await readFileBytes(file), mime: mimeOf(uri) });
+    }
+    return buildGlb(state.json, {
+      buffer: (uri) => buffers.get(uri) ?? null,
+      image: (uri) => images.get(uri) ?? null,
+      embedded: (index) => (index === 0 ? state.bin : null),
+    });
+  }
+
+  async function buildOutputs() {
+    if (usesSingleVersion()) {
+      return { single: true, glb: await packModel() };
+    }
+    try {
+      return { single: false, outputs: await optimizeAll() };
+    } catch (error) {
+      console.warn('[menutech] no se pudo recomprimir el modelo:', error);
+      state.note = 'El modelo no se pudo recomprimir; se sube tal cual.';
+      renderNotice();
+      return { single: true, glb: await packModel() };
+    }
+  }
+
+  function uploadFile(glb, publicId, fileName) {
+    if (glb.byteLength > MAX_UPLOAD_BYTES) {
+      throw fail(`El archivo final ocupa ${formatBytes(glb.byteLength)} y el máximo por archivo es ${formatBytes(MAX_UPLOAD_BYTES)}. Reduce las texturas.`);
+    }
+    return uploadAsset(new Blob([glb], { type: 'model/gltf-binary' }), 'raw', {
+      publicId,
+      fileName,
+      mimeType: 'model/gltf-binary',
+    });
+  }
+
   async function handleUpload() {
     if (state.busy || !canUpload()) return;
     setError();
-    setBusy(true, 'Comprimiendo…');
+    setBusy(true, 'Preparando…');
     try {
-      const outputs = await optimizeAll();
-      setProgress(64, 'Subiendo versiones…');
-      setBusy(true, 'Subiendo…');
-
+      const built = await buildOutputs();
       const baseName = nodes.name.value.trim() || state.mainFile.name.replace(/\.[^.]+$/, '') || 'modelo';
+      const slug = slugify(baseName);
       const stamp = Date.now().toString(36);
       const urls = {};
       const sizes = {};
-      for (let index = 0; index < outputs.length; index += 1) {
-        const output = outputs[index];
-        if (output.glb.byteLength > 100 * 1024 * 1024) {
-          throw new Error('Una de las versiones supera el tamaño máximo de subida.');
+
+      if (built.single) {
+        setProgress(64, 'Subiendo modelo…');
+        setBusy(true, 'Subiendo…');
+        const result = await uploadFile(built.glb, `${slug}-${stamp}`, `${slug}.glb`);
+        urls.gltf_high_url = result.url;
+        urls.gltf_medium_url = result.url;
+        urls.gltf_low_url = result.url;
+        const bytes = result.bytes || built.glb.byteLength;
+        sizes.size_high = bytes;
+        sizes.size_medium = bytes;
+        sizes.size_low = bytes;
+      } else {
+        setProgress(64, 'Subiendo versiones…');
+        setBusy(true, 'Subiendo…');
+        for (let index = 0; index < built.outputs.length; index += 1) {
+          const output = built.outputs[index];
+          const result = await uploadFile(
+            output.glb,
+            `${slug}-${output.tier}-${stamp}`,
+            `${slug}-${output.tier}.glb`,
+          );
+          urls[`gltf_${output.tier}_url`] = result.url;
+          sizes[`size_${output.tier}`] = result.bytes || output.glb.byteLength;
+          setProgress(66 + ((index + 1) / built.outputs.length) * 24, `Subiendo versión ${output.label}…`);
         }
-        const result = await uploadAsset(new Blob([output.glb], { type: 'model/gltf-binary' }), 'raw', {
-          publicId: `${slugify(baseName)}-${output.tier}-${stamp}`,
-          fileName: `${slugify(baseName)}-${output.tier}.glb`,
-          mimeType: 'model/gltf-binary',
-        });
-        urls[`gltf_${output.tier}_url`] = result.url;
-        sizes[`size_${output.tier}`] = result.bytes || output.glb.byteLength;
-        setProgress(66 + ((index + 1) / outputs.length) * 24, `Subiendo versión ${output.label}…`);
       }
 
       let posterUrl = null;
@@ -688,8 +907,8 @@ export async function mountModelManager({ root, refreshButton }) {
         const poster = await posterFromPreview(nodes.preview, urls.gltf_high_url);
         if (poster) {
           const uploaded = await uploadAsset(poster, 'image', {
-            publicId: `${slugify(baseName)}-poster-${stamp}`,
-            fileName: `${slugify(baseName)}-poster.webp`,
+            publicId: `${slug}-poster-${stamp}`,
+            fileName: `${slug}-poster.webp`,
             mimeType: poster.type || 'image/webp',
           });
           posterUrl = uploaded.url;
@@ -719,11 +938,12 @@ export async function mountModelManager({ root, refreshButton }) {
       setProgress(100, 'Modelo listo.');
       clearSelection();
       await refresh();
-      toast(activated ? 'Modelo actualizado.' : 'Modelo guardado. Actívalo desde la lista.', {
+      const saved = activated ? 'Modelo actualizado.' : 'Modelo guardado. Actívalo desde la lista.';
+      toast(built.single ? `${saved} Se subió sin recomprimir.` : saved, {
         type: activated ? 'success' : 'info',
       });
     } catch (error) {
-      setError(friendlyError(error, 'No se pudo preparar el modelo.'));
+      setError(error?.ownMessage ? cleanBrandText(error.message) : friendlyError(error, 'No se pudo preparar el modelo.'));
       setProgress(0, '');
       nodes.progress.classList.add('hidden');
     } finally {
@@ -751,17 +971,23 @@ export async function mountModelManager({ root, refreshButton }) {
       const id = remove.dataset.delete;
       const model = state.models.find((item) => item.id === id);
       if (!model) return;
-      const ok = confirmAction('Se quitará el modelo de la lista. El archivo seguirá en el almacenamiento. ¿Continuar?');
+      const ok = confirmAction('Se quitará el modelo y se borrarán sus archivos. ¿Continuar?');
       if (!ok) return;
       remove.disabled = true;
       try {
+        const removed = await deleteModelAssets([
+          model.gltf_high_url,
+          model.gltf_medium_url,
+          model.gltf_low_url,
+          model.poster_url,
+        ]);
         await dbDeleteModel(id);
         if (model.is_active) {
           const next = state.models.find((item) => item.id !== id);
           if (next) await dbActivateModel(next.id);
         }
         await refresh();
-        toast('Modelo quitado.', { type: 'success' });
+        toast(removed ? 'Modelo y archivos eliminados.' : 'Modelo eliminado.', { type: 'success' });
       } catch (error) {
         toast(friendlyError(error, 'No se pudo quitar el modelo.'), { type: 'error' });
         remove.disabled = false;
@@ -776,6 +1002,10 @@ export async function mountModelManager({ root, refreshButton }) {
   nodes.clear.addEventListener('click', clearSelection);
   nodes.upload.addEventListener('click', handleUpload);
   nodes.list.addEventListener('click', handleListClick);
+  nodes.files.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-remove]');
+    if (button) removeFile(Number(button.dataset.remove));
+  });
   nodes.name.addEventListener('input', () => {
     if (nodes.name.value !== state.autoName) state.autoName = '';
   });
@@ -792,10 +1022,10 @@ export async function mountModelManager({ root, refreshButton }) {
       nodes.drop.classList.remove('is-dragging');
     });
   }
-  nodes.drop.addEventListener('drop', (event) => {
+  nodes.drop.addEventListener('drop', async (event) => {
     if (state.busy) return;
-    const files = event.dataTransfer?.files;
-    if (files?.length) handleInput(files);
+    const files = await filesFromDrop(event.dataTransfer);
+    if (files.length) handleInput(files);
   });
 
   refreshButton?.addEventListener('click', () => refresh());

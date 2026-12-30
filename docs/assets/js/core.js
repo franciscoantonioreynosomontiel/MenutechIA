@@ -185,7 +185,7 @@ export function friendlyError(error, fallback = 'Ocurrió un error.') {
     return 'La cuenta no tiene saldo o alcanzó su límite.';
   }
   if (/draco|basisu|ktx/i.test(message)) {
-    return 'El modelo usa una compresión que no se puede abrir aquí. Expórtalo sin comprimir.';
+    return 'El modelo no se pudo reprocesar. Se sube tal cual, sin recomprimir.';
   }
   if (/gltf|glb|texture|mesh|buffer/i.test(message)) {
     return 'No se pudo preparar el modelo. Comprueba que el .gltf incluya su .bin y sus texturas.';
@@ -619,6 +619,33 @@ export async function dbActivateModel(id) {
 export async function dbDeleteModel(id) {
   const { error } = await AUTH.from('mt_models').delete().eq('id', id);
   if (error) throw error;
+}
+
+// Borra del almacenamiento los archivos de un modelo. La firma la hace la Edge
+// Function `delete-asset`; si no está desplegada, solo se borra la ficha.
+export async function deleteModelAssets(urls) {
+  const list = [...new Set((urls ?? []).filter(Boolean))];
+  if (!list.length) return false;
+  const base = String(CONFIG.supabaseUrl || '').replace(/\/+$/, '');
+  const session = await getSession().catch(() => null);
+  if (!base || !session?.access_token) return false;
+  let response;
+  try {
+    response = await fetch(`${base}/functions/v1/delete-asset`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+        apikey: CONFIG.supabaseAnonKey,
+      },
+      body: JSON.stringify({ urls: list }),
+    });
+  } catch {
+    return false;
+  }
+  if (response.status === 404 || !response.ok) return false;
+  const result = await response.json().catch(() => null);
+  return Boolean(result) && result.failed === 0;
 }
 
 export async function dbCreateObjective({ title, assignees, repositoryUrl = null, ideaId = null }) {
