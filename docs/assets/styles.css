@@ -1274,7 +1274,7 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   width: clamp(200px, 26vw, 360px);
   height: clamp(80px, 12vh, 130px);
   max-width: none; max-height: none;
-  object-fit: contain;
+  object-fit: contain; object-position: left top;
 }
 
 /* ---------- cabecera del chat ---------- */
@@ -1295,7 +1295,7 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   flex-wrap: wrap; row-gap: 6px; justify-content: flex-end;
 }
 .welcome-brand {
-  position: fixed; top: clamp(20px, 3.4vh, 36px); left: clamp(24px, 3.4vw, 54px);
+  position: fixed; top: clamp(10px, 1.6vh, 18px); left: clamp(24px, 3.4vw, 54px);
   z-index: 5; padding: 0; pointer-events: none;
 }
 .welcome-top-actions {
@@ -1318,7 +1318,11 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   min-height: clamp(190px, 34vh, 340px);
   height: auto; margin-top: 0;
 }
-.welcome-start { margin-top: 0; }
+.welcome-bubble { top: clamp(32px, 10vh, 92px); }
+.welcome-start {
+  position: relative; z-index: 3;
+  bottom: clamp(32px, 10vh, 92px); margin-top: 0;
+}
 
 @media (max-width: 760px) {
   .topbar { align-items: flex-start; padding: 10px 14px; gap: 6px; }
