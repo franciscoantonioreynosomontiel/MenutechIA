@@ -410,7 +410,13 @@ Funciones clave:
   el mensaje final del asistente reemplaza la traza.
 - El chat no debe esperar a un refresco para mostrar mensajes o actividad. El
   mensaje del usuario se pinta al instante, antes de que responda la API, y se
-  sustituye por el evento real cuando llega. Mientras hay una ejecución en curso,
+  sustituye por el evento real cuando llega.
+- Al enviar el primer mensaje de una conversación nueva, el panel izquierdo
+  muestra de inmediato una fila activa con el inicio del mensaje como título,
+  estado `Ejecutando` y `ahora`, sin botón de eliminar. Cuando llega el `id` real
+  se sustituye por la conversación de la API. Si la plataforma devuelve un título
+  genérico (`Conversation a4da2`, `New conversation` o vacío), se conserva el
+  inicio del mensaje; si devuelve un título con contenido, se usa ese. Mientras hay una ejecución en curso,
   el sondeo consulta conversación y eventos en paralelo cada 700 ms y no se detiene
   por unos segundos sin eventos: el entorno puede tardar en arrancar. Solo termina
   cuando hay respuesta y la conversación dejó de estar en marcha, o tras 10
