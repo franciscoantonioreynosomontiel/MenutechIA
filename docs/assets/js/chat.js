@@ -8,7 +8,6 @@ import {
   agentActivity,
   cleanBrandText,
   canUseAccount,
-  canUseRestaurants,
   confirmAction,
   conversationStatus,
   createKeyLoader,
@@ -75,7 +74,7 @@ const nodes = {
   repoBox: document.getElementById('repo-box'),
   repoSelect: document.getElementById('repo-select'),
   accountPill: document.getElementById('account-pill'),
-  userName: document.getElementById('user-name'),
+  userEmail: document.getElementById('user-email'),
   reviewLink: document.getElementById('review-link'),
   configLink: document.getElementById('config-link'),
   logout: document.getElementById('logout'),
@@ -262,13 +261,17 @@ async function loadRepositories(epoch) {
   updateComposer();
 }
 
+function canUseRestaurants(profile) {
+  return isSuperadmin(profile) || (profile?.is_active !== false && profile.can_restaurants === true);
+}
+
 function renderUserChip() {
-  nodes.userName.textContent = state.ctx?.profile?.display_name || state.ctx?.profile?.email || '';
+  if (nodes.userEmail) nodes.userEmail.textContent = state.ctx?.profile?.display_name || state.ctx?.profile?.email || '';
   nodes.reviewLink?.classList.toggle(
     'hidden',
     !(isSuperadmin(state.ctx?.profile) || isAdmin(state.ctx?.profile) || isMonitor(state.ctx?.profile)),
   );
-  nodes.configLink.classList.toggle('hidden', !isSuperadmin(state.ctx?.profile));
+  nodes.configLink?.classList.toggle('hidden', !isSuperadmin(state.ctx?.profile));
 }
 
 function renderHeader() {

@@ -1,12 +1,29 @@
 import {
-  canUseRestaurants,
+  AUTH,
   el,
   escapeHtml,
   friendlyError,
-  loadRestaurants,
-  saveRestaurants,
+  isSuperadmin,
   toast,
 } from './core.js';
+
+function canUseRestaurants(profile) {
+  return isSuperadmin(profile) || (profile?.is_active !== false && profile.can_restaurants === true);
+}
+
+async function loadRestaurants() {
+  const { data, error } = await AUTH.rpc('mt_restaurants_list');
+  if (error) throw error;
+  return data ?? [];
+}
+
+async function saveRestaurants(items, deleted = []) {
+  const { error } = await AUTH.rpc('mt_restaurants_save', {
+    p_items: items,
+    p_deleted: deleted,
+  });
+  if (error) throw error;
+}
 
 const HOSTS = [
   { value: 'github', label: 'GitHub' },

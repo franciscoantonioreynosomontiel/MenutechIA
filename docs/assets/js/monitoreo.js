@@ -1,5 +1,4 @@
 import {
-  canUseRestaurants,
   escapeHtml,
   friendlyError,
   getAuthContext,
@@ -12,13 +11,17 @@ import {
 import { mountPanels } from './panels.js';
 
 const nodes = {
-  user: document.getElementById('nav-user'),
+  email: document.getElementById('nav-email'),
   logout: document.getElementById('logout'),
   chat: document.getElementById('chat-link'),
   config: document.getElementById('config-link'),
   objectives: document.getElementById('objectives-root'),
   ideas: document.getElementById('ideas-root'),
 };
+
+function canUseRestaurants(profile) {
+  return isSuperadmin(profile) || (profile?.is_active !== false && profile.can_restaurants === true);
+}
 
 function showFatal(error) {
   document.body.innerHTML = `
@@ -49,7 +52,7 @@ async function boot() {
       return;
     }
 
-    nodes.user.textContent = ctx.profile.display_name || ctx.profile.email || '';
+    if (nodes.email) nodes.email.textContent = ctx.profile.display_name || ctx.profile.email || '';
     nodes.chat?.classList.toggle(
       'hidden',
       !(isSuperadmin(ctx.profile) || isAdmin(ctx.profile) || (isMonitor(ctx.profile) && canUseRestaurants(ctx.profile))),

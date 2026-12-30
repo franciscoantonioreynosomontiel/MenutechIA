@@ -316,6 +316,11 @@ Funciones clave:
 
 ## Reglas
 
+- Los `id` `nav-email` y `user-email` se conservan por compatibilidad con HTML/JS
+  antiguos, aunque el texto que muestran sea el nombre del perfil. No renombrarlos
+  sin actualizar ambas páginas a la vez.
+- Al cambiar CSS o JS, subir el sello `?v=` de los enlaces en los `.html` para que
+  GitHub Pages no mezcle archivos nuevos con caché vieja.
 - No volver a guardar claves de cuentas en `localStorage` ni mostrarlas después.
   Se pegan en Configuración y se envían a `mt_set_secret` (Vault).
 - No mostrar “Vault”, SQL ni nombres internos de secretos en la interfaz. El campo
