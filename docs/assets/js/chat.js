@@ -315,14 +315,16 @@ function renderHistory() {
     const meta = `${conversationStatus(item.execution_status)} · ${relativeTime(item.updated_at || item.created_at)}`;
     const row = el('<div class="conv-row"></div>');
     const node = el(`
-      <button class="conv-item ${active}" type="button" data-conv="${escapeHtml(item.id)}">
+      <button class="conv-item ${active}" type="button" data-conv="${escapeHtml(item.id)}" ${item.pending ? 'aria-disabled="true"' : ''}>
         <span class="title">${escapeHtml(cleanBrandText(item.title || 'Sin título'))}</span>
         <span class="meta">${escapeHtml(meta)}</span>
       </button>
     `);
-    node.addEventListener('click', () => openConversation(item.id));
+    node.addEventListener('click', () => {
+      if (!item.pending) openConversation(item.id);
+    });
     row.append(node);
-    if (deletable) {
+    if (deletable && !item.pending) {
       const remove = el(`
         <button class="conv-delete" type="button" data-delete="${escapeHtml(item.id)}"
           aria-label="Eliminar conversación" title="Eliminar conversación">Eliminar</button>
@@ -391,11 +393,56 @@ async function deleteHistoryItem(id, button) {
   toast('Conversación eliminada.', { type: 'success' });
 }
 
+function isGenericTitle(value) {
+  const text = String(value ?? '').trim();
+  return (
+    !text ||
+    /^(conversation|conversación)\s+[a-z0-9-]+$/i.test(text) ||
+    /^(new conversation|nueva conversación|sin título)$/i.test(text)
+  );
+}
+
+function conversationTitle(text) {
+  const clean = cleanBrandText(
+    String(text ?? '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
+  if (!clean) return 'Nueva conversación';
+  return clean.length > 60 ? `${clean.slice(0, 57).trimEnd()}…` : clean;
+}
+
+function removePendingHistory() {
+  if (!state.history.some((item) => item.pending)) return false;
+  state.history = state.history.filter((item) => !item.pending);
+  return true;
+}
+
+function updateHistoryConversation(conversation, status = null) {
+  if (!conversation?.id) return false;
+  const index = state.history.findIndex((item) => item.id === conversation.id);
+  if (index < 0) return false;
+  const current = state.history[index];
+  const next = {
+    ...current,
+    ...conversation,
+    ...(status ? { execution_status: status } : {}),
+  };
+  if (current.execution_status === next.execution_status && current.title === next.title) return false;
+  state.history[index] = next;
+  return true;
+}
+
 function rememberConversation(conversation) {
   if (!conversation?.id) return;
+  removePendingHistory();
   const index = state.history.findIndex((item) => item.id === conversation.id);
   if (index >= 0) {
-    state.history[index] = { ...state.history[index], ...conversation };
+    const current = state.history[index];
+    const next = { ...current, ...conversation };
+    if (isGenericTitle(next.title) && current.title && !isGenericTitle(current.title)) next.title = current.title;
+    state.history[index] = next;
   } else {
     state.history = [conversation, ...state.history];
   }
@@ -564,7 +611,17 @@ async function loadHistory(epoch = null) {
   try {
     const data = await state.client.searchConversations();
     if (epoch !== null && epoch !== applyEpoch) return;
-    state.history = data?.items ?? [];
+    const pending = state.starting ? state.history.filter((item) => item.pending) : [];
+    const hints = new Map(
+      state.history
+        .filter((item) => !item.pending && !isGenericTitle(item.title))
+        .map((item) => [item.id, item.title]),
+    );
+    const items = (data?.items ?? []).map((item) => {
+      const hint = hints.get(item.id);
+      return hint && isGenericTitle(item.title) ? { ...item, title: hint } : item;
+    });
+    state.history = [...pending, ...items.filter((item) => !pending.some((entry) => entry.id === item.id))];
     renderHistory();
     if (epoch === null || epoch === applyEpoch) syncHistorySummaries().catch(() => {});
   } catch (error) {
@@ -575,7 +632,7 @@ async function loadHistory(epoch = null) {
 
 async function syncHistorySummaries() {
   if (!canUseAccount(state.account, state.ctx?.profile) || !state.account || !state.history.length) return;
-  const rows = state.history.slice(0, 40).map((item) => ({
+  const rows = state.history.filter((item) => !item.pending).slice(0, 40).map((item) => ({
     account_id: state.account.id,
     oh_conversation_id: item.id,
     title: item.title ? String(item.title).slice(0, 200) : null,
@@ -624,6 +681,10 @@ async function openConversation(id, { live = false } = {}) {
     if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     const conversation = Array.isArray(items) ? items[0] : items?.items?.[0] ?? items;
     if (!conversation?.id) throw new Error('Conversación no encontrada.');
+    const previousTitle = state.conversation?.title;
+    if (isGenericTitle(conversation.title) && previousTitle && !isGenericTitle(previousTitle)) {
+      conversation.title = previousTitle;
+    }
     state.conversation = conversation;
     state.syncedEvents.clear();
     const pending = live
@@ -653,6 +714,13 @@ async function openConversation(id, { live = false } = {}) {
   } catch (error) {
     if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     state.liveRun = false;
+    if (removePendingHistory()) {
+      if (String(state.conversation?.id ?? '').startsWith('pending-')) state.conversation = null;
+      renderHeader();
+      renderHistory();
+      renderEvents();
+      updateComposer();
+    }
     toast(friendlyError(error, 'No se pudo abrir la conversación.'), { type: 'error' });
   }
 }
@@ -792,11 +860,15 @@ async function pollConversation() {
       if (fresh) {
         const previous = state.conversation;
         state.conversation = { ...previous, ...fresh };
+        if (isGenericTitle(state.conversation.title) && previous.title && !isGenericTitle(previous.title)) {
+          state.conversation.title = previous.title;
+        }
         if (
           fresh.execution_status !== previous.execution_status ||
           fresh.title !== previous.title ||
           fresh.sandbox_status !== previous.sandbox_status
         ) {
+          if (updateHistoryConversation(state.conversation)) renderHistory();
           renderHeader();
           updateComposer();
         }
@@ -967,10 +1039,22 @@ async function startNewConversation(text) {
   state.syncedEvents.clear();
 
   addLocalUserMessage(text);
+  const pendingId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const title = conversationTitle(text);
+  const pendingItem = {
+    id: pendingId,
+    title,
+    execution_status: 'running',
+    selected_repository: repository,
+    updated_at: new Date().toISOString(),
+    created_at: new Date().toISOString(),
+    pending: true,
+  };
+  state.history = [pendingItem, ...state.history.filter((item) => !item.pending)];
   state.conversation = {
-    id: null,
-    title: text.slice(0, 80),
-    execution_status: 'starting',
+    id: pendingId,
+    title,
+    execution_status: 'running',
     selected_repository: repository,
   };
   setStatus('starting', 'Preparando…');
@@ -998,6 +1082,9 @@ async function startNewConversation(text) {
     if (!conversationId) {
       state.starting = false;
       state.liveRun = false;
+      state.liveStartedAt = 0;
+      removePendingHistory();
+      renderHistory();
       return;
     }
     state.starting = false;
@@ -1013,7 +1100,9 @@ async function startNewConversation(text) {
     state.events.clear();
     state.starting = false;
     state.liveRun = false;
+    state.liveStartedAt = 0;
     state.latestActivity = null;
+    removePendingHistory();
     setStatus('error', friendlyError(error, 'No se pudo empezar la conversación.'));
     toast(friendlyError(error, 'No se pudo empezar la conversación.'), { type: 'error' });
     renderHeader();
@@ -1101,6 +1190,8 @@ async function sendText(text) {
   state.latestActivity = null;
   state.pollStale = 0;
   state.conversation.execution_status = 'running';
+  state.conversation.updated_at = new Date().toISOString();
+  if (updateHistoryConversation(state.conversation, 'running')) renderHistory();
   renderHeader();
   renderEvents();
   updateComposer();
@@ -1111,6 +1202,7 @@ async function sendText(text) {
     if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     state.events.delete(localId);
     state.conversation.execution_status = previous ?? 'idle';
+    if (updateHistoryConversation(state.conversation, previous ?? 'idle')) renderHistory();
     state.liveRun = false;
     state.liveStartedAt = 0;
     toast(friendlyError(error, 'No se pudo enviar el mensaje.'), { type: 'error' });
@@ -1177,6 +1269,7 @@ function newConversation() {
   state.conversation = null;
   state.events.clear();
   state.syncedEvents.clear();
+  removePendingHistory();
   state.starting = false;
   state.sending = false;
   state.liveRun = false;
