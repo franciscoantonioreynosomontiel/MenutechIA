@@ -11,8 +11,10 @@ import {
   isAdmin,
   isMonitor,
   isSuperadmin,
+  loadActivity,
   loadIdeas,
   loadObjectiveAssignees,
+  loadObjectiveEvents,
   loadObjectives,
   loadProfiles,
   roleOf,
@@ -68,6 +70,8 @@ const state = {
   assignees: [],
   profiles: [],
   ideas: [],
+  activity: [],
+  objectiveEvents: [],
   devTab: null,
   ideaAuthor: 'all',
   busy: false,
@@ -242,7 +246,7 @@ function shell(kind) {
         <header class="panel-head">
           <div class="panel-head-title">
             <span class="panel-head-ico">${icon(objectives ? 'target' : 'bulb')}</span>
-            <h2>${objectives ? (state.mode === 'review' ? 'Objetivos del equipo' : 'Objetivos') : 'Ideas'}</h2>
+            <h2>${objectives ? 'Objetivos' : 'Ideas'}</h2>
           </div>
           <button class="icon-btn panel-close" type="button" data-close="${kind}" aria-label="Cerrar">
             ${icon('x')}
@@ -312,23 +316,9 @@ function selectedAssignees(card) {
   return [...(card?.querySelectorAll('.assignee-chip.is-selected') ?? [])].map((chip) => chip.dataset.chip);
 }
 
-function reviewOverviewHtml() {
-  if (state.mode !== 'review') return '';
-  const devs = devProfiles();
-  const entries = devs.flatMap((profile) => entriesFor(profile.id));
-  const counts = { pendiente: 0, en_revision: 0, completado: 0 };
-  for (const entry of entries) counts[entry.row.status ?? 'pendiente'] += 1;
-  return `
-    <div class="review-overview">
-      <div class="review-stat is-pending"><strong>${counts.pendiente}</strong><span>pendientes</span></div>
-      <div class="review-stat is-review"><strong>${counts.en_revision}</strong><span>en revisión</span></div>
-      <div class="review-stat is-done"><strong>${counts.completado}</strong><span>finalizados</span></div>
-    </div>`;
-}
-
 function devTabsHtml() {
   const devs = devProfiles();
-  if (!devs.length) return reviewOverviewHtml();
+  if (!devs.length) return '';
   const allTab = state.mode === 'review'
     ? `<button class="dev-tab is-all ${state.devTab === 'all' ? 'is-active' : ''}" type="button" data-dev="all"
          aria-pressed="${state.devTab === 'all'}">${icon('layers')}<span>Todos</span></button>`
@@ -344,7 +334,7 @@ function devTabsHtml() {
         </button>`;
     })
     .join('');
-  return `${reviewOverviewHtml()}<div class="dev-tabs" role="tablist">${allTab}${tabs}</div>`;
+  return `<div class="dev-tabs" role="tablist">${allTab}${tabs}</div>`;
 }
 
 function objectiveActions(entry, profileId) {
@@ -417,37 +407,87 @@ function groupsHtml(entries, profileId) {
   }).join('');
 }
 
-function reviewDevReport(profileId, showName) {
-  const entries = entriesFor(profileId);
-  const counts = { pendiente: 0, en_revision: 0, completado: 0 };
-  for (const entry of entries) counts[entry.row.status ?? 'pendiente'] += 1;
-  const groups = groupsHtml(entries, profileId);
+const REPORT_KINDS = new Set(['enviado', 'aprobado', 'devuelto']);
+const ACTIVITY_LABEL = {
+  enviado: 'Envió a revisión',
+  aprobado: 'Completó el objetivo',
+  devuelto: 'Recibió una devolución',
+};
+
+function activityProfileId(event) {
+  if (event.source === 'activity') return event.profile_id;
+  return event.assignee_id || event.profile_id;
+}
+
+function latestEventFor(objectiveId, profileId) {
+  return state.objectiveEvents
+    .filter(
+      (event) =>
+        event.objective_id === objectiveId
+        && (event.assignee_id || event.profile_id) === profileId,
+    )
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] ?? null;
+}
+
+function activityItem(event) {
+  const profileId = activityProfileId(event);
+  const name = escapeHtml(profileName(profileId));
+  if (event.source === 'activity') {
+    const label = event.kind === 'salida' ? 'Cerró sesión' : 'Inició sesión';
+    return `
+      <article class="activity-item is-session">
+        ${avatarHtml(profileId, 'mini')}
+        <div class="activity-body">
+          <div class="activity-top"><strong>${name}</strong><span>${label}</span></div>
+          <div class="activity-meta">${icon('clock')}${escapeHtml(formatDate(event.created_at))}</div>
+        </div>
+      </article>`;
+  }
+
+  const objective = objectiveById(event.objective_id);
+  if (!objective) return '';
+  const label = ACTIVITY_LABEL[event.kind] ?? 'Actualizó el objetivo';
+  const latest = latestEventFor(event.objective_id, profileId);
+  const entry = { objective, row: rowFor(event.objective_id, profileId) };
+  const actions = latest?.id === event.id && event.kind !== 'aprobado' && entry.row
+    ? objectiveActions(entry, profileId)
+    : '';
+  const repo = objective.repository_url
+    ? `<a class="obj-repo" href="${escapeHtml(repoHref(objective.repository_url))}" target="_blank" rel="noopener noreferrer">
+         ${icon('link')}<span>${escapeHtml(repoLabel(objective.repository_url))}</span>
+       </a>`
+    : '';
   return `
-    <section class="dev-report" data-report="${escapeHtml(profileId)}">
-      <header class="dev-report-head">
-        ${avatarHtml(profileId)}
-        <div class="dev-report-id">
-          ${showName ? `<h3 class="dev-report-name">${escapeHtml(profileName(profileId))}</h3>` : ''}
-        </div>
-        <div class="dev-report-counts">
-          <span class="report-count is-pending"><strong>${counts.pendiente}</strong>Pendientes</span>
-          <span class="report-count is-review"><strong>${counts.en_revision}</strong>En revisión</span>
-          <span class="report-count is-done"><strong>${counts.completado}</strong>Finalizados</span>
-        </div>
-      </header>
-      ${groups || `<div class="panel-empty">${icon('layers')}</div>`}
-    </section>`;
+    <article class="activity-item is-objective" data-objective="${escapeHtml(objective.id)}">
+      ${avatarHtml(profileId, 'mini')}
+      <div class="activity-body">
+        <div class="activity-top"><strong>${name}</strong><span>${label}</span></div>
+        <p class="activity-objective">${escapeHtml(objective.title)}</p>
+        <div class="activity-meta">${icon('clock')}${escapeHtml(formatDate(event.created_at))}${repo}</div>
+        ${actions}
+      </div>
+    </article>`;
+}
+
+function activityFeedHtml() {
+  const devIds = new Set(devProfiles().map((profile) => profile.id));
+  let items = [
+    ...state.activity.map((event) => ({ ...event, source: 'activity' })),
+    ...state.objectiveEvents
+      .filter((event) => REPORT_KINDS.has(event.kind))
+      .map((event) => ({ ...event, source: 'objective' })),
+  ]
+    .filter((event) => devIds.has(activityProfileId(event)))
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  if (state.devTab !== 'all') {
+    items = items.filter((event) => activityProfileId(event) === state.devTab);
+  }
+  if (!items.length) return `<div class="panel-empty" aria-label="Sin actividad">${icon('clock')}</div>`;
+  return `<div class="activity-feed">${items.map(activityItem).join('')}</div>`;
 }
 
 function objectiveListHtml() {
-  if (state.mode === 'review') {
-    const devs = devProfiles();
-    if (!devs.length) return `<div class="panel-empty">${icon('layers')}</div>`;
-    const selected = state.devTab === 'all' ? devs : devs.filter((profile) => profile.id === state.devTab);
-    if (!selected.length) return `<div class="panel-empty">${icon('layers')}</div>`;
-    const showNames = state.devTab === 'all';
-    return `<div class="dev-reports">${selected.map((profile) => reviewDevReport(profile.id, showNames)).join('')}</div>`;
-  }
+  if (state.mode === 'review') return activityFeedHtml();
 
   const profileId = targetDevId();
   if (!profileId) return `<div class="panel-empty">${icon('target')}</div>`;
@@ -577,16 +617,20 @@ function renderIdeas() {
 /* ------------------------------------------------------------------ */
 
 async function fetchData() {
-  const [objectives, assignees, profiles, ideas] = await Promise.all([
+  const [objectives, assignees, profiles, ideas, activity, objectiveEvents] = await Promise.all([
     loadObjectives(),
     loadObjectiveAssignees(),
     loadProfiles(),
     state.rootIdeas ? loadIdeas() : Promise.resolve([]),
+    state.mode === 'review' ? loadActivity() : Promise.resolve([]),
+    state.mode === 'review' ? loadObjectiveEvents() : Promise.resolve([]),
   ]);
   state.objectives = objectives;
   state.assignees = assignees;
   state.profiles = profiles;
   state.ideas = ideas;
+  state.activity = activity;
+  state.objectiveEvents = objectiveEvents;
   ensureDevTab();
 }
 
@@ -605,6 +649,8 @@ async function refresh({ silent = false } = {}) {
       state.assignees,
       state.profiles,
       state.ideas,
+      state.activity,
+      state.objectiveEvents,
     ]);
     if (state.rendered && signature === state.signature) return;
     state.signature = signature;

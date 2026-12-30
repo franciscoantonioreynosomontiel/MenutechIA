@@ -337,8 +337,25 @@ export async function signIn(email, password) {
   return data;
 }
 
+export async function logActivity(kind, detail = null) {
+  if (!AUTH) return null;
+  try {
+    const session = await getSession();
+    if (!session?.user?.id) return null;
+    const { error } = await AUTH.from('mt_activity').insert({
+      profile_id: session.user.id,
+      kind,
+      detail,
+    });
+    return error ? null : true;
+  } catch {
+    return null;
+  }
+}
+
 export async function signOut() {
   if (!AUTH) return;
+  await logActivity('salida', 'Cerró sesión');
   await AUTH.auth.signOut();
 }
 
@@ -569,6 +586,18 @@ export async function loadObjectiveEvents(limit = 300) {
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;
+  return data ?? [];
+}
+
+export async function loadActivity(limit = 300) {
+  const { data, error } = await AUTH.from('mt_activity')
+    .select('id,profile_id,kind,detail,created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) {
+    if (/does not exist|schema cache/i.test(error.message)) return [];
+    throw error;
+  }
   return data ?? [];
 }
 

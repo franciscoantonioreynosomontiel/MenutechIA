@@ -52,7 +52,7 @@ async function boot() {
     nodes.chat?.classList.toggle('hidden', !(isSuperadmin(ctx.profile) || isAdmin(ctx.profile)));
     nodes.config?.classList.toggle('hidden', !isSuperadmin(ctx.profile));
 
-    const ideasRoot = isSuperadmin(ctx.profile) ? nodes.ideas : null;
+    const ideasRoot = isSuperadmin(ctx.profile) || isAdmin(ctx.profile) ? nodes.ideas : null;
     if (ideasRoot) ideasRoot.classList.remove('hidden');
 
     nodes.logout.addEventListener('click', async () => {
