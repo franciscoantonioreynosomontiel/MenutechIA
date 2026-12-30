@@ -1,4 +1,4 @@
--- MenutechIA: rol monitor y estado de conexión de los usuarios.
+-- MenutechIA: rol monitor y estado activo de los usuarios.
 --
 -- Ejecutar después de 003_menutech_admin_readonly.sql.
 -- Solo modifica objetos mt_*; no toca tablas existentes del proyecto.

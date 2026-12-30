@@ -27,8 +27,8 @@ le devuelve datos ajenos.
   objetivos y entra en Configuración.
 - **Un dev** ve solo su cuenta, su chat y sus objetivos en el panel izquierdo. Puede
   marcar su trabajo como enviado a revisión y proponer ideas en el panel derecho.
-- **Un admin** ve las cuentas de los devs, su espejo y los objetivos de cada dev en
-  pestañas dentro del panel, sin crear ni aprobar nada.
+- **Un admin** ve las cuentas de los devs, su espejo, los objetivos de cada dev y
+  las ideas en `monitoreo.html`, sin crear ni aprobar objetivos.
 - **Un monitor** ve la bienvenida; **Comenzar** lo lleva al acceso si no tiene
   sesión y, después de entrar, al reporte a página completa. No entra al chat ni
   ve ideas.
@@ -55,7 +55,7 @@ Navegador (HTML/CSS/JS)
 Supabase
    ├─ Auth: usuarios
    ├─ Postgres + RLS: mt_profiles, mt_openhands_accounts, mt_conversations, mt_messages
-   ├─ Postgres + RLS: mt_objectives, mt_objective_assignees, mt_objective_events, mt_ideas
+   ├─ Postgres + RLS: mt_objectives, mt_objective_assignees, mt_objective_events, mt_activity, mt_ideas
    ├─ Postgres + RLS: mt_models
    ├─ Vault: claves de OpenHands cifradas
    └─ Edge Function opcional: manage-users
@@ -160,6 +160,7 @@ supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
 supabase/migrations/009_menutech_public_model.sql
 supabase/migrations/010_menutech_poster.sql
+supabase/migrations/011_menutech_activity.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
@@ -171,7 +172,8 @@ devs vean el nombre de quien propuso una idea. La 007 añade `mt_models` para la
 tres versiones del modelo de bienvenida y la función que activa una sola a la vez.
 La 008 añade el diagnóstico de permisos. La 009 permite leer el modelo activo sin
 sesión para la bienvenida. La 010 asegura la columna `poster_url` en instalaciones
-que ya tenían `mt_models`.
+que ya tenían `mt_models`. La 011 guarda los inicios y cierres de sesión para el
+reporte de actividad.
 
 ### 2. Crear la primera persona que administra
 
@@ -333,11 +335,13 @@ a la vez. No hay contadores ni resúmenes: solo la lista y su estado.
   `monitoreo.html` el superadmin aprueba una idea (crea el objetivo con repositorio
   y devs) o la descarta. El autor puede borrar la suya mientras siga nueva.
 - `monitoreo.html` es la misma página para el superadmin, el admin y el monitor.
-  Por defecto muestra a todos los devs a la vez, cada uno una sola vez, con sus
-  objetivos, fechas y estado. Al pulsar un dev se filtra solo a esa persona; **Todos**
-  vuelve al reporte completo. Solo aparecen devs, nunca admin ni superadmin.
+  Muestra una línea por actividad: inicio o cierre de sesión y cambios de un
+  objetivo, con nombre, acción, fecha y hora. No hay contadores ni tarjetas vacías.
+  El filtro **Todos** o un dev solo cambia la actividad visible; si un dev todavía
+  no tiene actividad, no aparece ningún cuadro suyo.
 - Solo el superadmin aprueba o devuelve objetivos e ideas. El monitor no ve el
-  chat, las cuentas, las claves ni las ideas.
+  chat, las cuentas, las claves ni las ideas; el admin sí ve las ideas en
+  `monitoreo.html`, sin aprobarlas.
 
 ## Permisos y seguridad
 
@@ -366,7 +370,7 @@ docs/
   login.html                    acceso con correo y contraseña
   bienvenida.html               redirección a index.html (enlaces antiguos)
   chat.html                     chat
-  monitoreo.html                reporte de devs y aprobación de objetivos e ideas
+  monitoreo.html                reporte de actividad y aprobación de objetivos e ideas
   objetivos.html                redirección a monitoreo.html (enlaces antiguos)
   configuracion.html            administración, objetivos y modelo de bienvenida
   sw.js                         caché del visor y los modelos
@@ -378,7 +382,7 @@ docs/
   assets/js/model-manager.js    compresión, subida y activación de modelos
   assets/js/chat.js             chat limpio y espejo
   assets/js/panels.js           paneles de objetivos e ideas
-  assets/js/monitoreo.js        revisión y reporte (superadmin, admin y monitor)
+  assets/js/monitoreo.js        reporte de actividad (superadmin, admin y monitor)
   assets/js/configuracion.js    usuarios, fichas, cuentas y modelos
   assets/js/util.js             escapeHtml, el, toast, relativeTime, stripEmoji
   assets/js/config.js           Supabase, Cloudinary y modelo de bienvenida
@@ -398,6 +402,7 @@ supabase/
   migrations/008_menutech_diagnose.sql
   migrations/009_menutech_public_model.sql
   migrations/010_menutech_poster.sql
+  migrations/011_menutech_activity.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql

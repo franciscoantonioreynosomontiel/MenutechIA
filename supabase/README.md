@@ -11,9 +11,9 @@ Solo objetos con prefijo `mt_` y funciones `mt_*`:
 - `mt_openhands_accounts`: nombre de la cuenta, dueño, URL de OpenHands, modo
   automático, estado y nombre del secreto en Vault. **No guarda la clave.**
 - `mt_conversations` y `mt_messages`: espejo limpio para la vista de solo lectura.
-- `mt_objectives`, `mt_objective_assignees`, `mt_objective_events` y `mt_ideas`:
-  objetivos (con enlace de repositorio opcional), asignaciones por dev, bitácora
-  y propuestas del equipo.
+- `mt_objectives`, `mt_objective_assignees`, `mt_objective_events`, `mt_activity`
+  y `mt_ideas`: objetivos (con enlace de repositorio opcional), asignaciones por
+  dev, bitácora, inicios/cierres de sesión y propuestas del equipo.
 - `mt_models`: las tres versiones comprimidas del modelo de bienvenida (alta,
   media y baja) y el póster 2D opcional. Solo una puede estar activa.
 - `mt_account_key(account_id)`: devuelve la clave solo a quien puede usar la cuenta.
@@ -43,6 +43,7 @@ supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
 supabase/migrations/009_menutech_public_model.sql
 supabase/migrations/010_menutech_poster.sql
+supabase/migrations/011_menutech_activity.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
@@ -55,6 +56,7 @@ un dev lea el nombre de quien propuso una idea. La séptima añade `mt_models` y
 `mt_diagnose`, que dice si la sesión puede crear tarjetas y guardar claves sin
 dejar nada escrito. La novena permite leer el modelo activo sin sesión para la
 bienvenida. La décima asegura la columna `poster_url` en instalaciones antiguas.
+La undécima guarda los inicios y cierres de sesión del reporte.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.
@@ -167,6 +169,8 @@ cada persona puede cambiarlo entre todos los de su GitHub.
   propia fila entre `pendiente` y `en_revision`; el trigger
   `mt_guard_assignee_changes` rechaza cualquier otro cambio, incluido aprobarse.
 - `mt_objective_events` es la bitácora interna de cada cambio.
+- `mt_activity` guarda solo `sesion` y `salida`; el reporte la combina con
+  `mt_objective_events` para mostrar actividad con fecha y hora.
 - `mt_ideas` recibe propuestas de cualquier perfil activo excepto `monitor`. El
   superadmin puede eliminarlas; el autor puede borrar la suya mientras siga nueva.
 - `mt_create_objective(titulo, devs, idea_id, repository_url)` valida que quien

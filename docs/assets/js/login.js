@@ -6,6 +6,7 @@ import {
   isMonitor,
   isSuperadmin,
   loadAccounts,
+  logActivity,
   signIn,
 } from './core.js';
 
@@ -74,6 +75,7 @@ nodes.form.addEventListener('submit', async (event) => {
     await signIn(nodes.email.value.trim(), nodes.password.value);
     const ctx = await getAuthContext();
     if (!ctx) throw new Error('No se pudo abrir la sesión.');
+    await logActivity('sesion', 'Inició sesión');
     location.replace(await destinationFor(ctx));
   } catch (error) {
     showError(friendlyError(error, 'No se pudo entrar.'));

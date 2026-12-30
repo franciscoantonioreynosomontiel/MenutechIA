@@ -28,8 +28,8 @@ rol en Configuración y solo para el superadmin**. Reglas visibles:
 - Un `dev` ve solo su cuenta, su chat y sus objetivos en el panel izquierdo; puede
   cambiar de repositorio entre los de su cuenta de repositorios y proponer ideas.
 - Un perfil `admin` ve las cuentas de `dev`, su espejo, los objetivos de cada dev
-  en pestañas del panel y la página de revisión en modo lectura, sin poder usar
-  cuentas, obtener claves ni cambiar estados.
+  en pestañas del panel y la página de revisión en modo lectura, incluidas las
+  ideas, sin poder usar cuentas, obtener claves ni cambiar estados.
 - `monitor` ve la bienvenida; **Comenzar** lo lleva al login si no tiene sesión y,
   tras entrar, a `monitoreo.html`. No ve chats, cuentas, claves ni ideas. En el
   reporte solo mira, no aprueba.
@@ -44,7 +44,7 @@ docs/index.html                 bienvenida 3D, póster y botón Comenzar (raíz)
 docs/login.html                 acceso con correo y contraseña
 docs/bienvenida.html            redirección a index.html (enlaces antiguos)
 docs/chat.html                  chat
-docs/monitoreo.html             reporte de devs y aprobación de objetivos e ideas
+docs/monitoreo.html             reporte de actividad y aprobación de objetivos e ideas
 docs/objetivos.html             redirección a monitoreo.html (enlaces antiguos)
 docs/configuracion.html         administración (solo superadmin)
 docs/sw.js                      caché de modelos y visor
@@ -57,7 +57,7 @@ docs/assets/js/model-manager.js compresión, empaquetado, subida y borrado de mo
 docs/assets/js/gltf-pack.js     empaqueta .gltf + .bin + texturas en un solo .glb
 docs/assets/js/chat.js          chat limpio y espejo
 docs/assets/js/panels.js        paneles de objetivos e ideas
-docs/assets/js/monitoreo.js     página de revisión y reporte (superadmin, admin y monitor)
+docs/assets/js/monitoreo.js     página de reporte de actividad (superadmin, admin y monitor)
 docs/assets/js/configuracion.js usuarios, fichas, cuentas y modelos
 docs/assets/js/util.js          escapeHtml, el, toast, relativeTime, stripEmoji
 docs/assets/js/config.js        URL y anon key de Supabase; Cloudinary y modelo
@@ -78,6 +78,7 @@ supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
 supabase/migrations/009_menutech_public_model.sql
 supabase/migrations/010_menutech_poster.sql
+supabase/migrations/011_menutech_activity.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/functions/delete-asset/index.ts
@@ -107,6 +108,8 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
 - `mt_objective_events(id, objective_id, profile_id, assignee_id, kind,
   created_at)`; bitácora de `creado`, `asignado`, `enviado`, `aprobado` y
   `devuelto`.
+- `mt_activity(id, profile_id, kind, detail, created_at)`; `kind` es `sesion` o
+  `salida`. Alimenta el reporte con los inicios y cierres de sesión.
 - `mt_ideas(id, author_id, body, status, objective_id, created_at, updated_at)`;
   `status` es `nueva`, `objetivo` o `descartada`.
 - `mt_models(id, name, gltf_high_url, gltf_medium_url, gltf_low_url, poster_url,
@@ -190,10 +193,11 @@ Funciones clave:
     siga `nueva`.
 12. Los paneles refrescan cada 20 s en el chat y cada 10 s en el reporte, y
     también al volver a la pestaña. No repintan si los datos no cambiaron.
-    `monitoreo.html` usa el mismo panel en modo reporte: por defecto muestra a
-    todos los devs, una sola vez cada uno, con sus objetivos, fechas y conteos.
-    Al pulsar un dev se filtra solo a esa persona; **Todos** vuelve al reporte
-    completo. Solo aparecen devs. Admin y monitor no ven acciones de aprobación.
+    `monitoreo.html` usa el mismo panel en modo reporte: muestra una línea por
+    inicio/cierre de sesión y por cambio de objetivo, con nombre, acción, fecha y
+    hora. No hay contadores ni tarjetas por dev; si alguien no tiene actividad, no
+    aparece su cuadro. El filtro **Todos** o un dev solo filtra la actividad. Admin
+    y monitor no ven acciones de aprobación; admin sí ve las ideas.
 
 ## Bienvenida y modelo 3D
 
@@ -331,15 +335,15 @@ Funciones clave:
 - Solo el superadmin crea objetivos en Configuración, los asigna y aprueba o
   devuelve en `monitoreo.html`. Un dev solo puede cambiar el estado de su propia
   asignación entre `pendiente` y `en_revision`; nunca puede aprobarse.
-- Admin y monitor ven el reporte de objetivos y fechas en `monitoreo.html`, pero
-  no escriben ni aprueban. El reporte muestra solo devs, por defecto a todos a la
-  vez y sin repetir el nombre; al pulsar un dev se filtra a esa persona.
+- Admin y monitor ven el reporte de actividad en `monitoreo.html`, pero no
+  escriben ni aprueban objetivos. El reporte muestra solo eventos con datos; el
+  filtro por dev no crea tarjetas vacías. El admin también ve las ideas.
 - Las ideas las puede proponer cualquier perfil activo excepto `monitor`. El
   superadmin puede borrarlas; el autor puede borrar la suya mientras siga `nueva`.
 - La interfaz es visual y limpia: paneles flotantes, pestañas de devs, tarjetas,
-  avatares, tachado y animaciones. El chat no añade contadores ni párrafos
-  explicativos; el reporte sí puede mostrar conteos breves por dev. Las etiquetas
-  cortas (`Pendiente`, `En revisión`, `Completado`) sí son válidas.
+  avatares, tachado y animaciones. Ni el chat ni el reporte añaden contadores,
+  resúmenes ni párrafos explicativos. Las etiquetas cortas (`Pendiente`,
+  `En revisión`, `Completado`) sí son válidas.
 - Configuración es privada del superadmin. No mostrar su enlace a nadie más. La
   cuadrícula pinta una tarjeta por persona: la del superadmin (cuenta principal) y
   una por `dev` con su cuenta. `admin` y `monitor` tienen tarjeta sin cuenta y un
@@ -404,10 +408,10 @@ servidor local que simula Supabase y OpenHands:
 - Paneles: los paneles flotan y no mueven el chat; Configuración crea objetivos
   con chips y enlace de repositorio; dev ve solo sus objetivos y envía a revisión;
   `monitoreo.html` permite al superadmin aprobar objetivos e ideas. El reporte
-  muestra por defecto a todos los devs una sola vez, sin admin/superadmin; al
-  pulsar un dev filtra solo a esa persona y **Todos** vuelve al conjunto. Admin y
-  monitor no ven acciones de aprobación. Monitor no ve chat ni ideas; ideas con
-  autor y filtro; móvil sin
+  muestra solo actividad con datos, sin contadores ni tarjetas vacías; al pulsar
+  un dev filtra solo sus eventos y **Todos** vuelve al conjunto. Admin y monitor
+  no ven acciones de aprobación; admin sí ve ideas. Monitor no ve chat ni ideas;
+  ideas con autor y filtro; móvil sin
   desbordamiento horizontal. Configuración muestra solo la tarjeta principal
   cuando no hay devs y una tarjeta por persona cuando existen, dos por fila de
   465 px; la de `admin`/`monitor` no pinta cuenta. Con la inserción de cuentas
@@ -452,8 +456,8 @@ node test.mjs
 
 Comprueba la bienvenida en la raíz con póster y modelo, el acceso sin sesión,
 chat con paneles flotantes, creación de objetivos y póster en Configuración,
-aprobación de objetivos e ideas en `monitoreo.html`, reporte por defecto de todos
-los devs con filtro individual, permisos de admin/monitor, redirección del monitor,
+aprobación de objetivos e ideas en `monitoreo.html`, reporte de actividad con
+filtro individual, permisos de admin/monitor, redirección del monitor,
 modo de equipo muy limitado, móvil sin
 desbordamiento y las rutas nuevas.
 
@@ -463,7 +467,8 @@ desbordamiento y las rutas nuevas.
    `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql`,
    `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql`,
    `007_menutech_models.sql`, `008_menutech_diagnose.sql`,
-   `009_menutech_public_model.sql` y `010_menutech_poster.sql`.
+   `009_menutech_public_model.sql`, `010_menutech_poster.sql` y
+   `011_menutech_activity.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
