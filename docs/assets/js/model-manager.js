@@ -29,25 +29,68 @@ const TEMPLATE = `
         <span class="model-status-label">Modelo activo</span>
         <span class="model-status-name" data-active-name>Sin modelo</span>
       </div>
-      <span class="model-status-meta" data-active-meta></span>
+      <div class="model-status-side">
+        <span class="model-storage-pill" data-storage-pill>
+          <span class="model-dot" aria-hidden="true"></span>
+          <span data-storage-state>Comprobando almacenamiento</span>
+        </span>
+        <span class="model-status-meta" data-active-meta></span>
+      </div>
     </div>
 
     <div class="model-grid">
       <div class="model-form">
         <div class="model-drop" data-drop>
-          <p>Arrastra el archivo .gltf o .glb con su .bin y sus texturas.</p>
-          <button class="btn btn-sm" type="button" data-pick>Elegir archivos</button>
+          <span class="model-drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 16V4" />
+              <path d="m7 9 5-5 5 5" />
+              <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+            </svg>
+          </span>
+          <div class="model-drop-copy">
+            <strong>Arrastra aquí los archivos del modelo</strong>
+            <p>El .gltf con su .bin y las texturas, o un solo .glb.</p>
+          </div>
+          <div class="model-drop-actions">
+            <button class="btn btn-sm btn-primary" type="button" data-pick>Elegir archivos</button>
+            <button class="btn btn-sm btn-ghost" type="button" data-pick-folder>Elegir carpeta</button>
+          </div>
           <input type="file" accept=".gltf,.glb,.bin,.png,.jpg,.jpeg,.webp" multiple hidden data-input />
+          <input type="file" webkitdirectory directory multiple hidden data-folder-input />
         </div>
+
+        <div class="model-requirements" data-requirements>
+          <span class="model-req" data-req="model"><span class="model-req-dot" aria-hidden="true"></span>Modelo .gltf o .glb</span>
+          <span class="model-req" data-req="bin"><span class="model-req-dot" aria-hidden="true"></span>Datos .bin</span>
+          <span class="model-req" data-req="textures"><span class="model-req-dot" aria-hidden="true"></span>Texturas</span>
+        </div>
+
+        <div class="model-summary hidden" data-summary>
+          <span class="model-summary-text" data-summary-text></span>
+          <button class="btn btn-sm btn-ghost" type="button" data-clear>Limpiar</button>
+        </div>
+
         <div class="model-file-list" data-files></div>
+
+        <div class="model-help">
+          <p><strong>.gltf</strong> necesita el .bin y las texturas.</p>
+          <p><strong>.glb</strong> ya incluye todo en un solo archivo.</p>
+        </div>
+
         <div class="field">
           <label for="model-name">Nombre del modelo</label>
           <input id="model-name" data-name placeholder="Asistente" autocomplete="off" />
         </div>
+
         <div class="model-actions">
           <button class="btn btn-primary" type="button" data-upload disabled>Comprimir y subir</button>
-          <span class="model-note" data-storage-note></span>
+          <div class="model-storage-copy">
+            <span class="model-note" data-storage-note></span>
+            <span class="model-tiers"><span>Alta 2048</span><span>Media 1024</span><span>Baja 512</span></span>
+          </div>
         </div>
+
         <div class="model-progress hidden" data-progress>
           <div class="model-progress-bar"><div class="model-progress-fill" data-progress-fill></div></div>
           <span class="model-progress-text" data-progress-text></span>
@@ -57,20 +100,27 @@ const TEMPLATE = `
 
       <div class="model-preview">
         <span class="model-status-label">Vista previa</span>
-        <model-viewer
-          data-preview
-          alt="Vista previa del modelo"
-          camera-controls
-          touch-action="pan-y"
-          interaction-prompt="none"
-          environment-image="neutral"
-          tone-mapping="neutral"
-          shadow-intensity="0.6"
-        ></model-viewer>
+        <div class="model-preview-frame">
+          <model-viewer
+            data-preview
+            alt="Vista previa del modelo"
+            camera-controls
+            touch-action="pan-y"
+            interaction-prompt="none"
+            environment-image="neutral"
+            tone-mapping="neutral"
+            shadow-intensity="0.6"
+          ></model-viewer>
+          <div class="model-preview-empty" data-preview-empty>La vista previa aparecerá aquí.</div>
+        </div>
         <span class="model-note" data-preview-note>Sin modelo activo.</span>
       </div>
     </div>
 
+    <div class="model-list-head">
+      <span class="model-status-label">Modelos guardados</span>
+      <span class="model-note">Solo uno puede estar activo.</span>
+    </div>
     <div class="model-list" data-list></div>
   </div>
 `;
@@ -81,6 +131,22 @@ function formatBytes(value) {
   const mb = bytes / (1024 * 1024);
   if (mb >= 1) return `${mb.toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function fileKind(name) {
+  if (/\.(gltf|glb)$/i.test(name)) return { key: 'model', label: 'Modelo', tone: 'is-model' };
+  if (/\.bin$/i.test(name)) return { key: 'bin', label: 'Datos', tone: 'is-bin' };
+  if (/\.(png|jpe?g|webp)$/i.test(name)) return { key: 'texture', label: 'Textura', tone: 'is-texture' };
+  return { key: 'other', label: 'Archivo', tone: 'is-other' };
+}
+
+function countFiles(files) {
+  const counts = { model: 0, bin: 0, texture: 0, other: 0, total: 0 };
+  for (const file of files) {
+    counts[fileKind(file.name).key] += 1;
+    counts.total += file.size;
+  }
+  return counts;
 }
 
 function slugify(value) {
@@ -235,17 +301,28 @@ export async function mountModelManager({ root, refreshButton }) {
     activeMeta: root.querySelector('[data-active-meta]'),
     drop: root.querySelector('[data-drop]'),
     pick: root.querySelector('[data-pick]'),
+    pickFolder: root.querySelector('[data-pick-folder]'),
     input: root.querySelector('[data-input]'),
+    folderInput: root.querySelector('[data-folder-input]'),
     files: root.querySelector('[data-files]'),
+    summary: root.querySelector('[data-summary]'),
+    summaryText: root.querySelector('[data-summary-text]'),
+    clear: root.querySelector('[data-clear]'),
+    reqModel: root.querySelector('[data-req="model"]'),
+    reqBin: root.querySelector('[data-req="bin"]'),
+    reqTextures: root.querySelector('[data-req="textures"]'),
     name: root.querySelector('[data-name]'),
     upload: root.querySelector('[data-upload]'),
     storageNote: root.querySelector('[data-storage-note]'),
+    storagePill: root.querySelector('[data-storage-pill]'),
+    storageState: root.querySelector('[data-storage-state]'),
     progress: root.querySelector('[data-progress]'),
     progressFill: root.querySelector('[data-progress-fill]'),
     progressText: root.querySelector('[data-progress-text]'),
     error: root.querySelector('[data-error]'),
     preview: root.querySelector('[data-preview]'),
     previewNote: root.querySelector('[data-preview-note]'),
+    previewEmpty: root.querySelector('[data-preview-empty]'),
     list: root.querySelector('[data-list]'),
   };
 
@@ -293,7 +370,10 @@ export async function mountModelManager({ root, refreshButton }) {
     state.busy = busy;
     nodes.upload.disabled = busy || !canUpload();
     nodes.pick.disabled = busy;
+    nodes.pickFolder.disabled = busy;
     nodes.input.disabled = busy;
+    nodes.folderInput.disabled = busy;
+    nodes.clear.disabled = busy;
     nodes.upload.textContent = busy ? label || 'Trabajando…' : 'Comprimir y subir';
   }
 
@@ -317,7 +397,13 @@ export async function mountModelManager({ root, refreshButton }) {
   }
 
   function renderStorage() {
-    if (!storageConfigured()) {
+    const ready = storageConfigured();
+    const blocked = !ready || Boolean(state.dbError);
+    nodes.storagePill.classList.toggle('is-ok', ready && !state.dbError);
+    nodes.storagePill.classList.toggle('is-warn', blocked);
+    nodes.storageState.textContent = blocked ? 'Revisar almacenamiento' : 'Almacenamiento listo';
+
+    if (!ready) {
       nodes.storageNote.textContent = 'Falta configurar el almacenamiento de archivos.';
       nodes.upload.disabled = true;
       return;
@@ -331,18 +417,68 @@ export async function mountModelManager({ root, refreshButton }) {
     nodes.upload.disabled = state.busy || !canUpload();
   }
 
+  function renderRequirements() {
+    const counts = countFiles(state.files);
+    const isGlb = Boolean(state.mainFile && /\.glb$/i.test(state.mainFile.name));
+    const binOptional = isGlb || !state.files.length;
+    const texturesOptional = isGlb || !state.files.length;
+
+    nodes.reqModel.classList.toggle('is-ok', counts.model > 0);
+    nodes.reqBin.classList.toggle('is-ok', counts.bin > 0);
+    nodes.reqTextures.classList.toggle('is-ok', counts.texture > 0);
+    nodes.reqBin.classList.toggle('is-optional', binOptional);
+    nodes.reqTextures.classList.toggle('is-optional', texturesOptional);
+    nodes.reqBin.title = isGlb ? 'Opcional cuando usas .glb' : '';
+    nodes.reqTextures.title = isGlb ? 'Opcional cuando usas .glb' : '';
+  }
+
+  function renderSummary(counts) {
+    if (!state.files.length) {
+      nodes.summary.classList.add('hidden');
+      nodes.summaryText.textContent = '';
+      return;
+    }
+
+    const parts = [];
+    if (counts.model) parts.push(`${counts.model} modelo${counts.model === 1 ? '' : 's'}`);
+    if (counts.bin) parts.push(`${counts.bin} .bin`);
+    if (counts.texture) parts.push(`${counts.texture} textura${counts.texture === 1 ? '' : 's'}`);
+    if (counts.other) parts.push(`${counts.other} archivo${counts.other === 1 ? '' : 's'}`);
+    parts.push(formatBytes(counts.total));
+
+    nodes.summaryText.textContent = parts.join(' · ');
+    nodes.summary.classList.remove('hidden');
+  }
+
   function renderFiles() {
     nodes.files.innerHTML = '';
-    if (!state.files.length) return;
+    const counts = countFiles(state.files);
+    renderSummary(counts);
+    renderRequirements();
     for (const file of state.files) {
+      const kind = fileKind(file.name);
       nodes.files.append(
         el(`
           <div class="model-file">
+            <span class="model-file-kind ${kind.tone}">${kind.label}</span>
             <span class="model-file-name">${escapeHtml(file.name)}</span>
             <span class="model-file-size">${formatBytes(file.size)}</span>
           </div>`),
       );
     }
+  }
+
+  function clearSelection() {
+    state.files = [];
+    state.mainFile = null;
+    state.fileJson = null;
+    state.autoName = '';
+    nodes.input.value = '';
+    nodes.folderInput.value = '';
+    nodes.name.value = '';
+    setError();
+    renderFiles();
+    renderStorage();
   }
 
   function renderStatus() {
@@ -355,6 +491,7 @@ export async function mountModelManager({ root, refreshButton }) {
       ? `${model.name || 'Modelo'}${size ? ` · ${formatBytes(size)}` : ''}`
       : 'Sin modelo activo.';
     nodes.previewNote.textContent = note;
+    nodes.previewEmpty.classList.toggle('is-hidden', Boolean(url));
     if (url) {
       if (nodes.preview.getAttribute('src') !== url) nodes.preview.setAttribute('src', url);
     } else {
@@ -450,13 +587,15 @@ export async function mountModelManager({ root, refreshButton }) {
   }
 
   async function handleInput(files) {
-    if (state.busy) return;
+    if (state.busy || !files || !files.length) return;
     try {
       await validateFiles(files);
     } catch (error) {
       state.files = [];
       state.mainFile = null;
       state.fileJson = null;
+      nodes.input.value = '';
+      nodes.folderInput.value = '';
       renderFiles();
       renderStorage();
       setError(cleanBrandText(error.message));
@@ -578,12 +717,7 @@ export async function mountModelManager({ root, refreshButton }) {
       }
 
       setProgress(100, 'Modelo listo.');
-      state.files = [];
-      state.mainFile = null;
-      state.fileJson = null;
-      nodes.input.value = '';
-      nodes.name.value = '';
-      state.autoName = '';
+      clearSelection();
       await refresh();
       toast(activated ? 'Modelo actualizado.' : 'Modelo guardado. Actívalo desde la lista.', {
         type: activated ? 'success' : 'info',
@@ -636,7 +770,10 @@ export async function mountModelManager({ root, refreshButton }) {
   }
 
   nodes.pick.addEventListener('click', () => nodes.input.click());
+  nodes.pickFolder.addEventListener('click', () => nodes.folderInput.click());
   nodes.input.addEventListener('change', () => handleInput(nodes.input.files));
+  nodes.folderInput.addEventListener('change', () => handleInput(nodes.folderInput.files));
+  nodes.clear.addEventListener('click', clearSelection);
   nodes.upload.addEventListener('click', handleUpload);
   nodes.list.addEventListener('click', handleListClick);
   nodes.name.addEventListener('input', () => {

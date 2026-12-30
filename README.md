@@ -87,9 +87,10 @@ encima y el botón **Comenzar**. El primer mensaje siempre es
 
 ### Subir un modelo
 
-En Configuración, sección **Modelo de bienvenida**, el superadmin arrastra un
-`.gltf` con su `.bin` y sus texturas `.png`, o un `.glb`. El navegador genera tres
-GLB autocontenidos:
+En Configuración, sección **Modelo de bienvenida**, el superadmin arrastra, elige
+archivos o elige la carpeta completa. Con `.gltf` debe incluir su `.bin` y las
+texturas; con `.glb` no hacen falta archivos aparte. El navegador genera tres GLB
+autocontenidos:
 
 | Versión | Texturas | Uso |
 |---|---|---|
@@ -227,7 +228,8 @@ cualquier otro repositorio de su GitHub.
 En `docs/assets/js/config.js`, rellena `cloudinary.cloudName` y
 `cloudinary.uploadPreset` con una preset sin firma. Después entra a Configuración,
 sección **Modelo de bienvenida**, arrastra el `.gltf` con su `.bin` y sus texturas
-(o un `.glb`) y activa el resultado. No hace falta subir nada al repositorio.
+(o un `.glb`) y activa el resultado. También puedes elegir la carpeta completa. No
+hace falta subir nada al repositorio.
 
 ### 7. Publicar
 
