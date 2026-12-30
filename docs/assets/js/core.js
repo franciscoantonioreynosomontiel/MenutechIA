@@ -379,6 +379,12 @@ export async function dbSetSecret(name, secret) {
   if (error) throw error;
 }
 
+export async function dbIsSuperadmin() {
+  const { data, error } = await AUTH.rpc('mt_is_superadmin');
+  if (error) throw error;
+  return Boolean(data);
+}
+
 async function invokeFunction(name, body) {
   const { data, error } = await AUTH.functions.invoke(name, { body });
   if (error) {
