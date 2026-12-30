@@ -3,16 +3,18 @@
 Chat propio para usar **OpenHands Cloud** sobre los repositorios de GitHub de cada
 persona del equipo, con paneles laterales de objetivos e ideas dentro del chat. El
 frontend es HTML, CSS y JavaScript; Supabase aporta login, aislamiento de datos y
-almacenamiento cifrado de las claves.
+almacenamiento cifrado de las claves. Antes del chat, una bienvenida 3D presenta al
+asistente y lleva a cada rol a su interfaz.
 
 ## Páginas
 
 | Página | Para qué sirve |
 |---|---|
 | `docs/login.html` | Entrar con correo y contraseña. |
+| `docs/bienvenida.html` | Bienvenida con modelo 3D, mensajes y botón **Comenzar**. |
 | `docs/index.html` | Chat con los paneles laterales de **Objetivos** (izquierda) e **Ideas** (derecha). |
 | `docs/objetivos.html` | Panel de objetivos a página completa para el rol `monitor`. |
-| `docs/configuracion.html` | Solo para el superadmin: usuarios, fichas, claves y repositorio por defecto. |
+| `docs/configuracion.html` | Solo para el superadmin: usuarios, fichas, claves, repositorio por defecto y modelo de bienvenida. |
 
 Las páginas comparten módulos en `docs/assets/js/`. La separación real la hace
 **RLS** en Supabase, no el HTML: aunque alguien abra otra URL, la base de datos no
@@ -44,12 +46,14 @@ Navegador (HTML/CSS/JS)
    │ login Supabase → sesión
    ├─ lee perfiles/cuentas con RLS
    ├─ pide la clave de su cuenta a una función SQL (Vault)
+   ├─ carga el modelo 3D activo y elige la calidad del equipo
    └─ llama a OpenHands directamente con esa clave
         │
 Supabase
    ├─ Auth: usuarios
    ├─ Postgres + RLS: mt_profiles, mt_openhands_accounts, mt_conversations, mt_messages
    ├─ Postgres + RLS: mt_objectives, mt_objective_assignees, mt_objective_events, mt_ideas
+   ├─ Postgres + RLS: mt_models
    ├─ Vault: claves de OpenHands cifradas
    └─ Edge Function opcional: manage-users
 ```
@@ -64,6 +68,58 @@ Supabase
 - Las tablas nuevas usan el prefijo `mt_`. Las migraciones **no modifican ni
   borran** tablas existentes.
 
+## Bienvenida 3D
+
+`docs/bienvenida.html` muestra un personaje con `model-viewer`, un globo de texto
+encima y el botón **Comenzar**. El primer mensaje siempre es
+`Bienvenido al departamento de sistemas.`; los siguientes se editan en
+`docs/assets/js/config.js` dentro de `welcome.messages`. No se usan emojis.
+
+- Un `dev` o un `admin` pasa al chat. Un superadmin sin cuenta principal pasa a
+  Configuración. El `monitor` no ve la bienvenida: entra directo a `objetivos.html`.
+- El modelo se toma de `welcome.modelHighUrl`/`modelMediumUrl`/`modelLowUrl`, del
+  modelo activo en `mt_models` o de `docs/assets/models/asistente.glb`.
+- La calidad se ajusta al equipo. En móvil, red lenta, poca memoria o pocos núcleos
+  usa la versión baja; en un equipo amplio, la alta; en el resto, la media. También
+  se puede forzar con `?calidad=alta`, `?calidad=media` o `?calidad=baja`.
+- `docs/sw.js` guarda en caché el visor, el decodificador y los modelos para que la
+  segunda visita no vuelva a descargarlos. La revalidación es como máximo diaria.
+
+### Subir un modelo
+
+En Configuración, sección **Modelo de bienvenida**, el superadmin arrastra un
+`.gltf` con su `.bin` y sus texturas `.png`, o un `.glb`. El navegador genera tres
+GLB autocontenidos:
+
+| Versión | Texturas | Uso |
+|---|---|---|
+| Alta | 2048 px | Pantallas grandes con recursos suficientes. |
+| Media | 1024 px | Equipos normales. |
+| Baja | 512 px | Móviles y equipos de gama baja. |
+
+La geometría se comprime con meshopt y las texturas se reducen antes de subirlas.
+El archivo original no se guarda en la base. Al terminar, la versión activa se
+guarda en `mt_models` y la anterior se desactiva.
+
+### Cloudinary
+
+El proyecto no trae credenciales. Para activar la subida, crea una cuenta de
+Cloudinary y una **preset de subida sin firma** que permita archivos sin formato y
+la carpeta `menutech/modelos`. Después rellena en `docs/assets/js/config.js`:
+
+```js
+cloudinary: {
+  cloudName: 'tu-nombre-de-cuenta',
+  uploadPreset: 'tu-preset-sin-firma',
+  folder: 'menutech/modelos',
+},
+```
+
+No hace falta pegar la API key ni el secreto: nunca deben ir en `docs/`. Si más
+adelante se quieren subidas firmadas, se hace con una Edge Function que guarde el
+secreto en Supabase. Mientras no haya credenciales, la sección muestra un aviso y
+la bienvenida usa el modelo local o el que ya esté activo.
+
 ## Puesta en marcha
 
 ### 1. Crear las tablas y funciones
@@ -77,6 +133,7 @@ supabase/migrations/003_menutech_admin_readonly.sql
 supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
+supabase/migrations/007_menutech_models.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
@@ -84,7 +141,9 @@ la función que comprueba si una clave existe en Vault. La 003 impide que un adm
 monitor use una cuenta aunque quede a su nombre. La 004 añade el rol
 `monitor` y el estado de conexión de cada persona. La 005 añade objetivos,
 asignaciones, actividad e ideas. La 006 añade el enlace de repositorio opcional por
-objetivo y deja que los devs vean el nombre de quien propuso una idea.
+objetivo y deja que los devs vean el nombre de quien propuso una idea. La 007 añade
+`mt_models` para las tres versiones del modelo de bienvenida y la función que activa
+una sola a la vez.
 
 ### 2. Crear la primera persona que administra
 
@@ -163,7 +222,14 @@ En **Configuración** puedes pulsar **Cargar repositorios** en la tarjeta de cad
 cuenta si quieres fijar uno por defecto. En el chat, cada persona puede cambiarlo por
 cualquier otro repositorio de su GitHub.
 
-### 6. Publicar
+### 6. Configurar el modelo de bienvenida
+
+En `docs/assets/js/config.js`, rellena `cloudinary.cloudName` y
+`cloudinary.uploadPreset` con una preset sin firma. Después entra a Configuración,
+sección **Modelo de bienvenida**, arrastra el `.gltf` con su `.bin` y sus texturas
+(o un `.glb`) y activa el resultado. No hace falta subir nada al repositorio.
+
+### 7. Publicar
 
 GitHub Pages sirve la carpeta `/docs` de la rama `main`. La URL y la anon key de
 Supabase están en `docs/assets/js/config.js`.
@@ -263,18 +329,26 @@ contadores ni resúmenes: solo la lista y su estado.
 docs/
   index.html                    chat
   login.html                    acceso
+  bienvenida.html               bienvenida 3D y botón Comenzar
   objetivos.html                panel de objetivos del monitor
-  configuracion.html            administración
+  configuracion.html            administración y modelo de bienvenida
+  sw.js                         caché del visor y los modelos
   assets/styles.css             tema claro con naranja
   assets/js/core.js             Supabase, auth, RLS, Vault, cliente OpenHands, formato
   assets/js/login.js            página de acceso
+  assets/js/bienvenida.js       mensajes, calidad y destino por rol
+  assets/js/model-manager.js    compresión, subida y activación de modelos
   assets/js/chat.js             chat limpio y espejo
   assets/js/panels.js           paneles de objetivos e ideas
   assets/js/monitor.js          panel a página completa del monitor
-  assets/js/configuracion.js    usuarios, fichas y cuentas
-  assets/js/util.js             escapeHtml, el, toast, relativeTime
-  assets/js/config.js           URL y anon key de Supabase
+  assets/js/configuracion.js    usuarios, fichas, cuentas y modelos
+  assets/js/util.js             escapeHtml, el, toast, relativeTime, stripEmoji
+  assets/js/config.js           Supabase, Cloudinary y modelo de bienvenida
   assets/js/vendor/supabase.js
+  assets/js/vendor/model-viewer.min.js
+  assets/js/vendor/meshopt_decoder.js
+  assets/js/vendor/gltf-optimizer.js
+  assets/models/                respaldo local opcional
 supabase/
   migrations/001_menutech_multiuser.sql
   migrations/002_menutech_account_config.sql
@@ -282,6 +356,7 @@ supabase/
   migrations/004_menutech_roles_monitor.sql
   migrations/005_menutech_objectives.sql
   migrations/006_menutech_objective_repo.sql
+  migrations/007_menutech_models.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql
@@ -326,6 +401,17 @@ Cada llamada se hace desde el navegador con la clave de la cuenta seleccionada:
 - **“OpenHands no pudo completar la tarea”**: revisa el crédito de la cuenta y la
   conexión de GitHub.
 - **“Sesión caducada”**: vuelve a entrar.
+- **La bienvenida no muestra el modelo**: revisa que la migración 007 esté aplicada,
+  que el modelo esté activo en Configuración y que `docs/assets/models/asistente.glb`
+  exista si no hay modelo en la base. Si cambiaste un archivo con el mismo nombre,
+  recarga sin caché o sube una versión nueva.
+- **La subida del modelo está desactivada**: faltan `cloudinary.cloudName` y
+  `cloudinary.uploadPreset` en `docs/assets/js/config.js`, o la migración 007 no está
+  aplicada.
+- **“No se pudo subir el modelo”**: revisa que la preset sea sin firma, que permita
+  archivos sin formato y la carpeta `menutech/modelos`, y que la cuenta tenga cupo.
+- **“Faltan archivos del modelo”**: selecciona el `.gltf` junto con su `.bin` y todas
+  las texturas que menciona, no solo el archivo principal.
 
 ## Límites conocidos
 
@@ -333,3 +419,10 @@ Cada llamada se hace desde el navegador con la clave de la cuenta seleccionada:
   OpenHands. Un XSS podría robarla; por eso se escapa todo el contenido y se usa
   una librería de Supabase vendorizada. Para aislamiento total haría falta un
   backend que haga de proxy.
+- La preset sin firma de Cloudinary es pública. Cualquiera puede subir archivos con
+  ella dentro de sus límites; restringe la preset a la carpeta y a los formatos
+  permitidos. Para subidas firmadas haría falta una Edge Function con el secreto.
+- La compresión se hace en el navegador. Un modelo de origen muy grande puede
+  agotar la memoria del equipo; el límite práctico son unos 140 MB de archivos de
+  entrada y 100 MB por versión subida. Para modelos mayores conviene dividirlos o
+  comprimirlos antes.

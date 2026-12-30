@@ -14,6 +14,8 @@ Solo objetos con prefijo `mt_` y funciones `mt_*`:
 - `mt_objectives`, `mt_objective_assignees`, `mt_objective_events` y `mt_ideas`:
   objetivos (con enlace de repositorio opcional), asignaciones por dev, bitácora
   y propuestas del equipo.
+- `mt_models`: las tres versiones comprimidas del modelo de bienvenida (alta,
+  media y baja). Solo una puede estar activa.
 - `mt_account_key(account_id)`: devuelve la clave solo a quien puede usar la cuenta.
 - `mt_set_secret(nombre, clave)`: guarda o rota una clave en Vault. Solo el
   administrador.
@@ -21,6 +23,8 @@ Solo objetos con prefijo `mt_` y funciones `mt_*`:
 - `mt_create_objective(titulo, devs, idea_id, repository_url)`: solo superadmin;
   crea el objetivo, asigna devs activos, guarda el enlace de repositorio opcional
   y convierte una idea si se indica.
+- `mt_activate_model(id)`: solo superadmin; activa un modelo y desactiva el
+  anterior. Los perfiles activos solo pueden leer el modelo activo.
 - Políticas RLS para que cada usuario vea únicamente lo que le corresponde.
 
 ## 1. Ejecutar las migraciones
@@ -34,6 +38,7 @@ supabase/migrations/003_menutech_admin_readonly.sql
 supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
+supabase/migrations/007_menutech_models.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
@@ -41,7 +46,8 @@ un admin o monitor use una cuenta aunque quede a su nombre. La cuarta añade
 el rol `monitor` y el estado de conexión de cada perfil. La quinta añade objetivos,
 asignaciones, actividad e ideas; además deja al `monitor` sin acceso a cuentas,
 chats ni ideas. La sexta añade el enlace de repositorio por objetivo y permite que
-un dev lea el nombre de quien propuso una idea.
+un dev lea el nombre de quien propuso una idea. La séptima añade `mt_models` y
+`mt_activate_model` para el modelo 3D de la bienvenida.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.

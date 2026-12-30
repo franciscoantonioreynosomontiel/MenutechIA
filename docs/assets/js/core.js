@@ -1,6 +1,6 @@
-import { confirmAction, el, escapeHtml, relativeTime, statusLabel, toast } from './util.js';
+import { confirmAction, el, escapeHtml, relativeTime, statusLabel, stripEmoji, toast } from './util.js';
 
-export { confirmAction, el, escapeHtml, relativeTime, statusLabel, toast };
+export { confirmAction, el, escapeHtml, relativeTime, statusLabel, stripEmoji, toast };
 
 export const CONFIG = window.MENUTECH_CONFIG ?? {};
 export const DEFAULT_OH_BASE = CONFIG.openhandsUrl || 'https://app.all-hands.dev';
@@ -101,7 +101,17 @@ export function cleanAssistantText(value) {
 export function cleanBrandText(value) {
   return cleanAssistantText(value)
     .replace(/\bGitHub\b/gi, 'la cuenta de repositorios')
-    .replace(/\bSupabase\b/gi, 'el servicio');
+    .replace(/\bSupabase\b/gi, 'el servicio')
+    .replace(/\bCloudinary\b/gi, 'el almacenamiento de archivos');
+}
+
+export function storageConfigured() {
+  const storage = CONFIG.cloudinary ?? {};
+  return Boolean(storage.cloudName && storage.uploadPreset);
+}
+
+export function storageFolder() {
+  return String(CONFIG.cloudinary?.folder || 'menutech/modelos').replace(/^\/+|\/+$/g, '');
 }
 
 export function friendlyError(error, fallback = 'Ocurrió un error.') {
@@ -133,6 +143,12 @@ export function friendlyError(error, fallback = 'Ocurrió un error.') {
   if (/failed to fetch|networkerror|load failed/i.test(message)) {
     return 'No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.';
   }
+  if (/cloudinary|upload preset|unsigned|preset|resource type|cloud_name|cloud name|signature|signed/i.test(message)) {
+    return 'No se pudo subir el modelo. Revisa la configuración del almacenamiento de archivos.';
+  }
+  if (/too large|payload|413|entity too large/i.test(message)) {
+    return 'El modelo es demasiado grande. Reduce las texturas o divide el archivo.';
+  }
   if (/row-level security|permission denied/i.test(message)) {
     return 'No tienes permiso para esta acción.';
   }
@@ -150,6 +166,12 @@ export function friendlyError(error, fallback = 'Ocurrió un error.') {
   }
   if (/quota|credit|billing|limit/i.test(message)) {
     return 'La cuenta no tiene saldo o alcanzó su límite.';
+  }
+  if (/draco|basisu|ktx/i.test(message)) {
+    return 'El modelo usa una compresión que no se puede abrir aquí. Expórtalo sin comprimir.';
+  }
+  if (/gltf|glb|texture|mesh|buffer/i.test(message)) {
+    return 'No se pudo preparar el modelo. Comprueba que el .gltf incluya su .bin y sus texturas.';
   }
   return cleanBrandText(error?.message ?? fallback);
 }
@@ -526,6 +548,47 @@ export async function loadIdeas() {
     .order('created_at', { ascending: false });
   if (error) throw error;
   return data ?? [];
+}
+
+const MODEL_COLUMNS =
+  'id,name,gltf_high_url,gltf_medium_url,gltf_low_url,poster_url,size_high,size_medium,size_low,is_active,created_at';
+
+export async function loadModels() {
+  const { data, error } = await AUTH.from('mt_models')
+    .select(MODEL_COLUMNS)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function loadActiveModel() {
+  const { data, error } = await AUTH.from('mt_models')
+    .select(MODEL_COLUMNS)
+    .eq('is_active', true)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
+export async function dbCreateModel(payload) {
+  const created_by = (await getSession())?.user?.id ?? null;
+  const { data, error } = await AUTH.from('mt_models')
+    .insert({ ...payload, created_by })
+    .select(MODEL_COLUMNS)
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function dbActivateModel(id) {
+  const { error } = await AUTH.rpc('mt_activate_model', { p_id: id });
+  if (error) throw error;
+}
+
+export async function dbDeleteModel(id) {
+  const { error } = await AUTH.from('mt_models').delete().eq('id', id);
+  if (error) throw error;
 }
 
 export async function dbCreateObjective({ title, assignees, repositoryUrl = null, ideaId = null }) {

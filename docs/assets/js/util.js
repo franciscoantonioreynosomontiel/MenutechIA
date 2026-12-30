@@ -1,3 +1,9 @@
+const EMOJI_PATTERN = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{1F1E6}-\u{1F1FF}]/gu;
+
+export function stripEmoji(value) {
+  return String(value ?? '').replace(EMOJI_PATTERN, '').replace(/\s{2,}/g, ' ').trim();
+}
+
 export function escapeHtml(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;')

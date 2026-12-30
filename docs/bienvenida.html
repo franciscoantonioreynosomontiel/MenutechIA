@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bienvenida · MenutechIA</title>
+    <meta name="description" content="Bienvenida a MenutechIA" />
+    <meta name="theme-color" content="#faf7f2" />
+    <link rel="stylesheet" href="assets/styles.css" />
+    <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="welcome-page">
+    <div class="welcome-backdrop" aria-hidden="true">
+      <span class="welcome-halo welcome-halo-one"></span>
+      <span class="welcome-halo welcome-halo-two"></span>
+    </div>
+
+    <header class="welcome-top">
+      <span class="welcome-brand">MenutechIA</span>
+      <div class="welcome-top-actions">
+        <span class="welcome-user" id="welcome-user"></span>
+        <button class="btn btn-ghost btn-sm" id="welcome-logout" type="button">Salir</button>
+      </div>
+    </header>
+
+    <main class="welcome-stage">
+      <h1 class="sr-only">Bienvenida</h1>
+
+      <div class="welcome-figure">
+        <div class="welcome-bubble" id="welcome-bubble" role="button" tabindex="0">
+          <p class="welcome-bubble-text" id="welcome-bubble-text">Bienvenido al departamento de sistemas.</p>
+          <span class="welcome-bubble-tail" aria-hidden="true"></span>
+        </div>
+
+        <div class="welcome-avatar">
+          <div class="welcome-fallback" id="welcome-fallback" aria-hidden="true">
+            <span class="fallback-ring fallback-ring-one"></span>
+            <span class="fallback-ring fallback-ring-two"></span>
+            <div class="fallback-head">
+              <span class="fallback-eye fallback-eye-left"></span>
+              <span class="fallback-eye fallback-eye-right"></span>
+              <span class="fallback-smile"></span>
+            </div>
+          </div>
+          <model-viewer
+            id="welcome-model"
+            class="welcome-model"
+            alt="Asistente del departamento de sistemas"
+            camera-controls
+            touch-action="pan-y"
+            interaction-prompt="none"
+            autoplay
+            environment-image="neutral"
+            tone-mapping="neutral"
+            shadow-intensity="0.6"
+            exposure="1"
+          ></model-viewer>
+        </div>
+      </div>
+
+      <button class="btn btn-primary welcome-start" id="welcome-start" type="button" disabled>Comenzar</button>
+      <div class="sr-only" id="welcome-live" aria-live="polite"></div>
+    </main>
+
+    <script src="assets/js/config.js"></script>
+    <script src="assets/js/vendor/supabase.js"></script>
+    <script src="assets/js/vendor/model-viewer.min.js"></script>
+    <script type="module" src="assets/js/bienvenida.js"></script>
+  </body>
+</html>
