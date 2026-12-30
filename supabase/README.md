@@ -40,6 +40,7 @@ supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
 supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
+supabase/migrations/009_menutech_policies_visible_rows.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
@@ -50,7 +51,10 @@ chats ni ideas. La sexta añade el enlace de repositorio por objetivo y permite 
 un dev lea el nombre de quien propuso una idea. La séptima añade `mt_models` y
 `mt_activate_model` para el modelo 3D de la bienvenida. La octava añade
 `mt_diagnose`, que dice si la sesión puede crear tarjetas y guardar claves sin
-dejar nada escrito.
+dejar nada escrito. La novena resuelve el rol antes de buscar la fila en
+`mt_can_view_account`, `mt_can_view_conversation` y `mt_can_view_objective`: sin
+eso, Postgres rechazaba las altas que devuelven la fila recién creada aunque la
+persona fuera superadmin.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.

@@ -66,6 +66,7 @@ supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
 supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
+supabase/migrations/009_menutech_policies_visible_rows.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/seed.example.sql
@@ -289,9 +290,10 @@ Funciones clave:
   disponible, deja pasar la página. Cualquier escritura rechazada por permisos
   repite esa comprobación antes de mostrar el mensaje.
 - Al crear una cuenta no se usa `.select()` después de `.insert()`: la política de
-  lectura de `mt_openhands_accounts` no ve la fila recién creada y Postgres
-  devuelve una violación de seguridad aunque el perfil sea superadmin. El `id` se
-  genera en el navegador y la tarjeta se completa en memoria.
+  lectura no ve la fila recién creada y Postgres devuelve una violación de
+  seguridad aunque el perfil sea superadmin. El `id` se genera en el navegador y la
+  tarjeta se completa en memoria. Las funciones `mt_can_view_*` resuelven el rol
+  antes de buscar la fila por el mismo motivo.
 - Configuración carga perfiles y cuentas en paralelo y no recarga todo al guardar
   un campo de la tarjeta: actualiza el dato en memoria y repinta. Las tarjetas
   que faltan solo se intentan crear al abrir la página, al pulsar **Actualizar**
@@ -386,7 +388,8 @@ privada, el cajón móvil, la bienvenida 3D, la compresión y la caché.
 1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql`,
    `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql`,
    `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql`,
-   `007_menutech_models.sql` y `008_menutech_diagnose.sql`.
+   `007_menutech_models.sql`, `008_menutech_diagnose.sql` y
+   `009_menutech_policies_visible_rows.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
