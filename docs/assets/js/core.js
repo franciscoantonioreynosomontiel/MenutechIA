@@ -150,6 +150,23 @@ export function friendlyError(error, fallback = 'Ocurrió un error.') {
     return 'El modelo es demasiado grande. Reduce las texturas o divide el archivo.';
   }
   if (/row-level security|permission denied/i.test(message)) {
+    console.error(
+      '[menutech] la base rechazó la operación:',
+      {
+        scope: error?.menutechScope,
+        code: error?.code,
+        message: error?.message,
+        details: error?.details,
+        hint: error?.hint,
+      },
+      error,
+    );
+    if (error?.menutechScope === 'secret') {
+      return 'No se pudo guardar la clave: la base rechazó el acceso al almacén de claves.';
+    }
+    if (error?.menutechScope === 'account') {
+      return 'La base rechazó el cambio en la tarjeta de la cuenta.';
+    }
     return 'No tienes permiso para esta acción.';
   }
   if (/agent error|internal server error|bad gateway|service unavailable/i.test(message)) {
@@ -341,48 +358,55 @@ export async function loadAccounts() {
   return data ?? [];
 }
 
-export async function loadAccountSecrets() {
-  const { data, error } = await AUTH.from('mt_openhands_accounts')
-    .select('id,vault_secret_name')
-    .order('created_at', { ascending: true });
-  if (error) throw error;
-  return new Map((data ?? []).map((row) => [row.id, row.vault_secret_name]));
+function tagScope(error, scope) {
+  if (error && typeof error === 'object') error.menutechScope = scope;
+  return error;
 }
 
+const ACCOUNT_DEFAULTS = {
+  base_url: 'https://app.all-hands.dev',
+  github_login: null,
+  default_repository: null,
+  auto_main: false,
+  is_active: true,
+};
 
+// Sin RETURNING: la política de lectura no ve todavía la fila recién creada y
+// Postgres rechazaría el insert como violación de seguridad.
 export async function dbCreateAccount(payload) {
-  const { data, error } = await AUTH.from('mt_openhands_accounts')
-    .insert(payload)
-    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,vault_secret_name,created_at')
-    .single();
-  if (error) throw error;
-  return data;
+  const insert = { ...ACCOUNT_DEFAULTS, ...payload };
+  insert.id = insert.id ?? crypto.randomUUID();
+  const { error } = await AUTH.from('mt_openhands_accounts').insert(insert);
+  if (error) throw tagScope(error, 'account');
+  return { ...insert, created_at: new Date().toISOString() };
 }
 
 export async function dbUpdateAccount(id, payload) {
-  const { data, error } = await AUTH.from('mt_openhands_accounts')
-    .update(payload)
-    .eq('id', id)
-    .select('id,label,slug,owner_id,base_url,github_login,default_repository,auto_main,is_active,vault_secret_name,created_at')
-    .single();
-  if (error) throw error;
-  return data;
+  const { error } = await AUTH.from('mt_openhands_accounts').update(payload).eq('id', id);
+  if (error) throw tagScope(error, 'account');
+  return payload;
 }
 
 export async function dbDeleteAccount(id) {
   const { error } = await AUTH.from('mt_openhands_accounts').delete().eq('id', id);
-  if (error) throw error;
+  if (error) throw tagScope(error, 'account');
 }
 
 export async function dbSetSecret(name, secret) {
   const { error } = await AUTH.rpc('mt_set_secret', { p_name: name, p_secret: secret });
-  if (error) throw error;
+  if (error) throw tagScope(error, 'secret');
 }
 
 export async function dbIsSuperadmin() {
   const { data, error } = await AUTH.rpc('mt_is_superadmin');
   if (error) throw error;
   return Boolean(data);
+}
+
+export async function dbDiagnose() {
+  const { data, error } = await AUTH.rpc('mt_diagnose');
+  if (error) throw error;
+  return data ?? null;
 }
 
 async function invokeFunction(name, body) {
