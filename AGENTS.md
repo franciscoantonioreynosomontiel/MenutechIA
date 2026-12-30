@@ -65,6 +65,8 @@ supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
 supabase/migrations/007_menutech_models.sql
+supabase/migrations/008_menutech_diagnose.sql
+supabase/migrations/009_menutech_policies_visible_rows.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/seed.example.sql
@@ -118,6 +120,10 @@ Funciones clave:
   marca como objetivo.
 - `mt_activate_model(id)`: solo superadmin; desactiva el anterior y activa el
   indicado. No devuelve las URLs.
+- `mt_diagnose()`: devuelve `role`, `active`, `email`, `accounts` y `keys` de la
+  sesión actual. Prueba crear una tarjeta y guardar una clave en subtransacciones
+  que siempre se deshacen; fuera del superadmin devuelve `skip`. Configuración lo
+  usa para explicar por qué se rechazó una escritura.
 - Triggers: `mt_guard_assignee_changes` impide que un dev cambie la fila de otra
   persona o se apruebe solo; `mt_touch_assignee` guarda fechas;
   `mt_sync_objective` recalcula el estado global; `mt_log_objective_event` escribe
@@ -283,9 +289,19 @@ Funciones clave:
   y **Volver a entrar** en lugar del error genérico; si la comprobación no está
   disponible, deja pasar la página. Cualquier escritura rechazada por permisos
   repite esa comprobación antes de mostrar el mensaje.
+- Al crear una cuenta no se usa `.select()` después de `.insert()`: la política de
+  lectura no ve la fila recién creada y Postgres devuelve una violación de
+  seguridad aunque el perfil sea superadmin. El `id` se genera en el navegador y la
+  tarjeta se completa en memoria. Las funciones `mt_can_view_*` resuelven el rol
+  antes de buscar la fila por el mismo motivo.
+- Configuración carga perfiles y cuentas en paralelo y no recarga todo al guardar
+  un campo de la tarjeta: actualiza el dato en memoria y repinta. Las tarjetas
+  que faltan solo se intentan crear al abrir la página, al pulsar **Actualizar**
+  y después de crear un usuario o cambiar su rol.
 - Si la tarjeta de cuenta de un `dev` no se pudo crear, la tarjeta del usuario
   muestra el motivo y un botón **Crear tarjeta**; nunca se ocultan los campos en
-  silencio. `ensureDevCards` reintenta en cada refresco y `newCard` reintenta una
+  silencio. `ensureDevCards` solo lo reintenta al abrir la página, al pulsar
+  **Actualizar** y tras crear un usuario o cambiar su rol; `newCard` reintenta una
   vez con sufijo aleatorio si choca un `slug` o un nombre de secreto.
 - La seguridad de objetivos e ideas está en RLS y en `mt_guard_assignee_changes`;
   no confiar en ocultar botones en el HTML.
@@ -371,8 +387,9 @@ privada, el cajón móvil, la bienvenida 3D, la compresión y la caché.
 
 1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql`,
    `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql`,
-   `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql` y
-   `007_menutech_models.sql`.
+   `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql`,
+   `007_menutech_models.sql`, `008_menutech_diagnose.sql` y
+   `009_menutech_policies_visible_rows.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
