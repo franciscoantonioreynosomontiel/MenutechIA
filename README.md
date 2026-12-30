@@ -165,6 +165,7 @@ supabase/migrations/011_menutech_activity.sql
 supabase/migrations/012_menutech_delete_conversations.sql
 supabase/migrations/013_menutech_git_provider.sql
 supabase/migrations/014_menutech_restaurants.sql
+supabase/migrations/015_menutech_cleanup_accounts.sql
 ```
 
 La migración 002 añade el nombre interno de la cuenta (`slug`), el modo automático y
@@ -417,6 +418,7 @@ supabase/
   migrations/012_menutech_delete_conversations.sql
   migrations/013_menutech_git_provider.sql
   migrations/014_menutech_restaurants.sql
+  migrations/015_menutech_cleanup_accounts.sql
   functions/create-user/index.ts
   functions/manage-users/index.ts
   bootstrap.example.sql

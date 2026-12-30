@@ -83,6 +83,7 @@ supabase/migrations/011_menutech_activity.sql
 supabase/migrations/012_menutech_delete_conversations.sql
 supabase/migrations/013_menutech_git_provider.sql
 supabase/migrations/014_menutech_restaurants.sql
+supabase/migrations/015_menutech_cleanup_accounts.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/functions/delete-asset/index.ts
@@ -146,6 +147,8 @@ Funciones clave:
 - `mt_create_objective(title, assignees, idea_id, repository_url)`: solo
   superadmin; crea el objetivo, asigna devs activos y, si viene de una idea, la
   marca como objetivo.
+- `mt_cleanup_my_duplicate_accounts()`: solo superadmin activo; conserva su cuenta
+  con clave y conversaciones y elimina las copias sin clave ni historial.
 - `mt_activate_model(id)`: solo superadmin; desactiva el anterior y activa el
   indicado. No devuelve las URLs.
 - `mt_can_use_restaurants()`: superadmin activo o perfil activo con
@@ -316,6 +319,11 @@ Funciones clave:
 
 ## Reglas
 
+- Los `id` `nav-email` y `user-email` se conservan por compatibilidad con HTML/JS
+  antiguos, aunque el texto que muestran sea el nombre del perfil. No renombrarlos
+  sin actualizar ambas páginas a la vez.
+- Al cambiar CSS o JS, subir el sello `?v=` de los enlaces en los `.html` para que
+  GitHub Pages no mezcle archivos nuevos con caché vieja.
 - No volver a guardar claves de cuentas en `localStorage` ni mostrarlas después.
   Se pegan en Configuración y se envían a `mt_set_secret` (Vault).
 - No mostrar “Vault”, SQL ni nombres internos de secretos en la interfaz. El campo
@@ -558,7 +566,8 @@ desbordamiento y las rutas nuevas.
    `007_menutech_models.sql`, `008_menutech_diagnose.sql`,
    `009_menutech_public_model.sql`, `010_menutech_poster.sql`,
    `011_menutech_activity.sql`, `012_menutech_delete_conversations.sql`,
-   `013_menutech_git_provider.sql` y `014_menutech_restaurants.sql`.
+   `013_menutech_git_provider.sql`, `014_menutech_restaurants.sql` y
+   `015_menutech_cleanup_accounts.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al

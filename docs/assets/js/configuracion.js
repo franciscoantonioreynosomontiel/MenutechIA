@@ -31,8 +31,14 @@ import {
 import { mountModelManager } from './model-manager.js';
 import { formatDate } from './util.js';
 
+async function cleanupMyDuplicateAccounts() {
+  const { data, error } = await AUTH.rpc('mt_cleanup_my_duplicate_accounts');
+  if (error) throw error;
+  return Number(data) || 0;
+}
+
 const nodes = {
-  navUser: document.getElementById('nav-user'),
+  navEmail: document.getElementById('nav-email'),
   logout: document.getElementById('logout'),
   userForm: document.getElementById('user-form'),
   userName: document.getElementById('user-name'),
@@ -153,7 +159,7 @@ async function reportWriteError(error, fallback) {
 }
 
 function renderNav() {
-  nodes.navUser.textContent = ctx?.profile?.display_name || ctx?.profile?.email || '';
+  if (nodes.navEmail) nodes.navEmail.textContent = ctx?.profile?.display_name || ctx?.profile?.email || '';
 }
 
 function mainAccount() {
@@ -1288,6 +1294,7 @@ async function boot() {
       accessNotice();
       return;
     }
+    await cleanupMyDuplicateAccounts().catch(() => {});
     bind();
     await refresh({ createMissing: true });
     mountModelManager({
