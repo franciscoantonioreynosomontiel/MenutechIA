@@ -142,21 +142,29 @@ function avatarHtml(profileId, extra = '') {
 
 function devProfiles() {
   return state.profiles
-    .filter((profile) => profile.role === 'dev')
+    .filter((profile) => profile.role === 'dev' && profile.is_active !== false)
     .sort((a, b) => profileName(a.id).localeCompare(profileName(b.id), 'es'));
 }
 
 function ensureDevTab() {
   const devs = devProfiles();
   if (!devs.length) {
-    state.devTab = null;
+    state.devTab = state.mode === 'review' ? 'all' : null;
+    return;
+  }
+  if (state.mode === 'review') {
+    if (state.devTab !== 'all' && !devs.some((profile) => profile.id === state.devTab)) {
+      state.devTab = 'all';
+    }
     return;
   }
   if (!devs.some((profile) => profile.id === state.devTab)) state.devTab = devs[0].id;
 }
 
 function targetDevId() {
-  return canViewTeam() ? state.devTab : me();
+  if (!canViewTeam()) return me();
+  if (state.mode === 'review' && state.devTab === 'all') return null;
+  return state.devTab;
 }
 
 function objectiveById(id) {
@@ -234,7 +242,7 @@ function shell(kind) {
         <header class="panel-head">
           <div class="panel-head-title">
             <span class="panel-head-ico">${icon(objectives ? 'target' : 'bulb')}</span>
-            <h2>${objectives ? 'Objetivos' : 'Ideas'}</h2>
+            <h2>${objectives ? (state.mode === 'review' ? 'Objetivos del equipo' : 'Objetivos') : 'Ideas'}</h2>
           </div>
           <button class="icon-btn panel-close" type="button" data-close="${kind}" aria-label="Cerrar">
             ${icon('x')}
@@ -304,9 +312,27 @@ function selectedAssignees(card) {
   return [...(card?.querySelectorAll('.assignee-chip.is-selected') ?? [])].map((chip) => chip.dataset.chip);
 }
 
+function reviewOverviewHtml() {
+  if (state.mode !== 'review') return '';
+  const devs = devProfiles();
+  const entries = devs.flatMap((profile) => entriesFor(profile.id));
+  const counts = { pendiente: 0, en_revision: 0, completado: 0 };
+  for (const entry of entries) counts[entry.row.status ?? 'pendiente'] += 1;
+  return `
+    <div class="review-overview">
+      <div class="review-stat is-pending"><strong>${counts.pendiente}</strong><span>pendientes</span></div>
+      <div class="review-stat is-review"><strong>${counts.en_revision}</strong><span>en revisión</span></div>
+      <div class="review-stat is-done"><strong>${counts.completado}</strong><span>finalizados</span></div>
+    </div>`;
+}
+
 function devTabsHtml() {
   const devs = devProfiles();
-  if (!devs.length) return '';
+  if (!devs.length) return reviewOverviewHtml();
+  const allTab = state.mode === 'review'
+    ? `<button class="dev-tab is-all ${state.devTab === 'all' ? 'is-active' : ''}" type="button" data-dev="all"
+         aria-pressed="${state.devTab === 'all'}">${icon('layers')}<span>Todos</span></button>`
+    : '';
   const tabs = devs
     .map((profile) => {
       const active = profile.id === state.devTab;
@@ -318,18 +344,7 @@ function devTabsHtml() {
         </button>`;
     })
     .join('');
-  return `<div class="dev-tabs" role="tablist">${tabs}</div>`;
-}
-
-function devFocusHtml(profileId) {
-  if (!profileId) return '';
-  return `
-    <div class="dev-focus">
-      ${avatarHtml(profileId)}
-      <div class="dev-focus-main">
-        <span class="dev-focus-name">${escapeHtml(profileName(profileId))}</span>
-      </div>
-    </div>`;
+  return `${reviewOverviewHtml()}<div class="dev-tabs" role="tablist">${allTab}${tabs}</div>`;
 }
 
 function objectiveActions(entry, profileId) {
@@ -390,18 +405,9 @@ function objectiveCard(entry, profileId) {
     </article>`;
 }
 
-function objectiveListHtml() {
-  const profileId = targetDevId();
-  if (!profileId) {
-    return `<div class="panel-empty">${icon('target')}</div>`;
-  }
-  const entries = entriesFor(profileId);
-  const focus = canViewTeam() ? devFocusHtml(profileId) : '';
-  if (!entries.length) {
-    return `${focus}<div class="panel-empty">${icon('layers')}</div>`;
-  }
-  const groups = GROUPS.map((group) => {
-    const items = entries.filter((entry) => entry.row.status === group.key);
+function groupsHtml(entries, profileId) {
+  return GROUPS.map((group) => {
+    const items = entries.filter((entry) => (entry.row.status ?? 'pendiente') === group.key);
     if (!items.length) return '';
     return `
       <section class="obj-group">
@@ -409,7 +415,45 @@ function objectiveListHtml() {
         <div class="obj-group-list">${items.map((entry) => objectiveCard(entry, profileId)).join('')}</div>
       </section>`;
   }).join('');
-  return `${focus}<div class="obj-groups">${groups}</div>`;
+}
+
+function reviewDevReport(profileId, showName) {
+  const entries = entriesFor(profileId);
+  const counts = { pendiente: 0, en_revision: 0, completado: 0 };
+  for (const entry of entries) counts[entry.row.status ?? 'pendiente'] += 1;
+  const groups = groupsHtml(entries, profileId);
+  return `
+    <section class="dev-report" data-report="${escapeHtml(profileId)}">
+      <header class="dev-report-head">
+        ${avatarHtml(profileId)}
+        <div class="dev-report-id">
+          ${showName ? `<h3 class="dev-report-name">${escapeHtml(profileName(profileId))}</h3>` : ''}
+        </div>
+        <div class="dev-report-counts">
+          <span class="report-count is-pending"><strong>${counts.pendiente}</strong>Pendientes</span>
+          <span class="report-count is-review"><strong>${counts.en_revision}</strong>En revisión</span>
+          <span class="report-count is-done"><strong>${counts.completado}</strong>Finalizados</span>
+        </div>
+      </header>
+      ${groups || `<div class="panel-empty">${icon('layers')}</div>`}
+    </section>`;
+}
+
+function objectiveListHtml() {
+  if (state.mode === 'review') {
+    const devs = devProfiles();
+    if (!devs.length) return `<div class="panel-empty">${icon('layers')}</div>`;
+    const selected = state.devTab === 'all' ? devs : devs.filter((profile) => profile.id === state.devTab);
+    if (!selected.length) return `<div class="panel-empty">${icon('layers')}</div>`;
+    const showNames = state.devTab === 'all';
+    return `<div class="dev-reports">${selected.map((profile) => reviewDevReport(profile.id, showNames)).join('')}</div>`;
+  }
+
+  const profileId = targetDevId();
+  if (!profileId) return `<div class="panel-empty">${icon('target')}</div>`;
+  const entries = entriesFor(profileId);
+  if (!entries.length) return `<div class="panel-empty">${icon('layers')}</div>`;
+  return `<div class="obj-groups">${groupsHtml(entries, profileId)}</div>`;
 }
 
 function renderObjectives() {
@@ -764,8 +808,10 @@ function startPolling() {
   const tick = () => {
     if (document.visibilityState === 'visible') refresh({ silent: true });
   };
-  state.timer = window.setInterval(tick, 20000);
-  window.addEventListener('beforeunload', () => clearInterval(state.timer));
+  state.timer = window.setInterval(tick, state.mode === 'review' ? 10000 : 20000);
+  window.addEventListener('beforeunload', () => {
+    clearInterval(state.timer);
+  });
 }
 
 /* ------------------------------------------------------------------ */

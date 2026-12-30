@@ -840,11 +840,11 @@ function bind() {
   });
   nodes.logout.addEventListener('click', async () => {
     await signOut();
-    location.replace('login.html');
+    location.replace('index.html');
   });
 
   AUTH?.auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_OUT') location.replace('login.html');
+    if (event === 'SIGNED_OUT') location.replace('index.html');
   });
 }
 
@@ -856,7 +856,7 @@ async function boot() {
   try {
     state.ctx = await getAuthContext();
     if (!state.ctx) {
-      location.replace('login.html');
+      location.replace('index.html');
       return;
     }
     if (isMonitor(state.ctx.profile)) {
@@ -881,7 +881,7 @@ async function boot() {
           <div class="auth-brand">MenutechIA</div>
           <h1>No se pudo abrir el chat</h1>
           <p class="muted">${escapeHtml(friendlyError(error, 'Revisa la configuración interna.'))}</p>
-          <a class="btn btn-primary" href="login.html">Volver a entrar</a>
+          <a class="btn btn-primary" href="index.html">Volver a entrar</a>
         </div>
       </div>`;
   }

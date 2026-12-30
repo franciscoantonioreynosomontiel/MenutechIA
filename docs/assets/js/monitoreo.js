@@ -24,9 +24,9 @@ function showFatal(error) {
     <div class="page-center">
       <div class="card fatal-card">
         <div class="auth-brand">MenutechIA</div>
-        <h1>No se pudo abrir la revisión</h1>
+        <h1>No se pudo abrir el monitoreo</h1>
         <p class="muted">${escapeHtml(friendlyError(error, 'Revisa la configuración interna.'))}</p>
-        <a class="btn btn-primary" href="login.html">Volver a entrar</a>
+        <a class="btn btn-primary" href="index.html">Volver a entrar</a>
       </div>
     </div>`;
 }
@@ -35,7 +35,7 @@ async function boot() {
   try {
     const ctx = await getAuthContext();
     if (!ctx) {
-      location.replace('login.html');
+      location.replace('index.html');
       return;
     }
     if (roleOf(ctx.profile) === 'dev') {
@@ -57,7 +57,7 @@ async function boot() {
 
     nodes.logout.addEventListener('click', async () => {
       await signOut();
-      location.replace('login.html');
+      location.replace('index.html');
     });
 
     await mountPanels({

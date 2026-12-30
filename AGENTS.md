@@ -8,9 +8,10 @@ Chat estático (`docs/`) sobre **OpenHands Cloud** con paneles laterales de obje
 e ideas dentro del chat. El frontend es HTML/CSS/JS; Supabase aporta Auth, Postgres con RLS y Vault
 para las claves. Se publica con GitHub Pages desde `/docs`.
 
-Antes del chat, la raíz `index.html` presenta un modelo 3D con mensajes en un globo
-y un botón **Comenzar** que lleva a cada rol a su interfaz. Los modelos se
-comprimen en el navegador y se guardan en tres calidades (alta, media y baja).
+La raíz `index.html` presenta un modelo 3D con un póster 2D mientras carga, mensajes
+en un globo y un botón **Comenzar** que lleva a cada rol a su interfaz. El acceso
+vive en `login.html`. Los modelos se comprimen en el navegador y se guardan en tres
+calidades (alta, media y baja).
 
 Decisión actual: multiusuario con Supabase y páginas separadas. No hay servidor
 propio; la única pieza server-side es la Edge Function opcional `manage-users`, que
@@ -29,8 +30,9 @@ rol en Configuración y solo para el superadmin**. Reglas visibles:
 - Un perfil `admin` ve las cuentas de `dev`, su espejo, los objetivos de cada dev
   en pestañas del panel y la página de revisión en modo lectura, sin poder usar
   cuentas, obtener claves ni cambiar estados.
-- `monitor` solo entra a la página de revisión: no ve chats, cuentas, claves ni
-  ideas. Su interfaz es únicamente `monitoreo.html`.
+- `monitor` ve la bienvenida; **Comenzar** lo lleva al login si no tiene sesión y,
+  tras entrar, a `monitoreo.html`. No ve chats, cuentas, claves ni ideas. En el
+  reporte solo mira, no aprueba.
 - Todos los perfiles activos excepto `monitor` pueden proponer ideas. Solo el
   superadmin crea objetivos en Configuración y aprueba o devuelve objetivos e
   ideas en `monitoreo.html`.
@@ -38,15 +40,16 @@ rol en Configuración y solo para el superadmin**. Reglas visibles:
 ## Estructura
 
 ```text
-docs/index.html                 bienvenida 3D y botón Comenzar (raíz)
+docs/index.html                 bienvenida 3D, póster y botón Comenzar (raíz)
+docs/login.html                 acceso con correo y contraseña
+docs/bienvenida.html            redirección a index.html (enlaces antiguos)
 docs/chat.html                  chat
-docs/login.html                 acceso
-docs/monitoreo.html             revisión de objetivos e ideas y reporte
-docs/bienvenida.html            redirección a la raíz (enlaces antiguos)
+docs/monitoreo.html             reporte de devs y aprobación de objetivos e ideas
 docs/objetivos.html             redirección a monitoreo.html (enlaces antiguos)
 docs/configuracion.html         administración (solo superadmin)
 docs/sw.js                      caché de modelos y visor
 docs/assets/styles.css          tema claro con naranjas (#f97316)
+docs/assets/personaje.svg       póster 2D por defecto de la bienvenida
 docs/assets/js/core.js          Supabase, auth, RLS, Vault, OhClient, formato
 docs/assets/js/login.js         lógica del login
 docs/assets/js/bienvenida.js    mensajes, calidad del modelo y destino por rol
@@ -74,6 +77,7 @@ supabase/migrations/006_menutech_objective_repo.sql
 supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
 supabase/migrations/009_menutech_public_model.sql
+supabase/migrations/010_menutech_poster.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/functions/delete-asset/index.ts
@@ -108,6 +112,8 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
 - `mt_models(id, name, gltf_high_url, gltf_medium_url, gltf_low_url, poster_url,
   size_high, size_medium, size_low, is_active, created_by, created_at)`; guarda
   las tres versiones ya comprimidas. Solo puede haber un `is_active`.
+  `poster_url` es la imagen 2D que se muestra mientras carga el 3D; si está vacía
+  se usa `docs/assets/personaje.svg`.
 
 Funciones clave:
 
@@ -139,11 +145,10 @@ Funciones clave:
 
 ## Flujo
 
-1. `login.html` autentica por correo/contraseña y redirige a `index.html`, la
-   bienvenida. Un `monitor` va siempre a `monitoreo.html` y no ve la bienvenida.
-   El botón **Comenzar** lleva a `chat.html`; si el superadmin no tiene cuenta
-   principal, lleva a Configuración. La raíz `index.html` siempre muestra la
-   bienvenida al entrar a menutech.org, incluso antes de iniciar sesión.
+1. `index.html` es la bienvenida y se ve en cada entrada a menutech.org, con o sin
+   sesión. **Comenzar** lleva a `login.html` si no hay sesión. Con sesión lleva al
+   `chat.html`; si el superadmin no tiene cuenta principal, a Configuración; si el
+   perfil es `monitor`, a `monitoreo.html`. `bienvenida.html` redirige a la raíz.
 2. `chat.html` asegura el perfil y carga solo las cuentas visibles por RLS.
 3. Al abrir una cuenta usable, pide la clave a `mt_account_key` con un cargador
    cacheado. El chat abre siempre la cuenta principal del superadmin (etiqueta con
@@ -183,26 +188,34 @@ Funciones clave:
     persona. En `monitoreo.html` el superadmin aprueba una idea (crea el objetivo,
     con repositorio y devs) o la descarta. El autor puede borrar la suya mientras
     siga `nueva`.
-12. Los paneles refrescan cada 20 s y al volver a la pestaña, pero no repintan si
-    los datos no cambiaron. `monitoreo.html` usa el mismo panel en modo estático:
-    pestañas por dev, fechas y estado, sin chat ni ideas para el monitor. Admin y
-    monitor no tienen acciones de aprobación.
+12. Los paneles refrescan cada 20 s en el chat y cada 10 s en el reporte, y
+    también al volver a la pestaña. No repintan si los datos no cambiaron.
+    `monitoreo.html` usa el mismo panel en modo reporte: por defecto muestra a
+    todos los devs, una sola vez cada uno, con sus objetivos, fechas y conteos.
+    Al pulsar un dev se filtra solo a esa persona; **Todos** vuelve al reporte
+    completo. Solo aparecen devs. Admin y monitor no ven acciones de aprobación.
 
 ## Bienvenida y modelo 3D
 
-- `index.html` (la raíz) muestra un `model-viewer` en el centro, un globo de texto
+- `bienvenida.html` muestra un `model-viewer` en el centro, un globo de texto
   encima y el botón **Comenzar** debajo. El primer mensaje es siempre
   `Bienvenido al departamento de sistemas.`; los siguientes salen de
   `CONFIG.welcome.messages`. El globo se puede pulsar o activar con Enter/Espacio
   para avanzar. No hay emojis.
-- Si el modelo no está disponible, se muestra una cara de respaldo en CSS y el
-  botón sigue funcionando. El modelo se busca en este orden: direcciones de
-  `CONFIG.welcome`, modelo activo de `mt_models` y `assets/models/asistente.glb`.
+- Mientras carga el 3D se ve el póster 2D: `poster_url` del modelo activo o
+  `docs/assets/personaje.svg` por defecto. El póster se puede cambiar en
+  Configuración. Si el modelo no está disponible, el póster y el botón siguen
+  funcionando. El modelo se busca en este orden: direcciones de `CONFIG.welcome`,
+  modelo activo de `mt_models` y `assets/models/asistente.glb`.
+- En equipos muy limitados (memoria <= 4 GB o <= 2 núcleos) no se carga el 3D
+  automáticamente: se muestra el póster y un botón **Ver en 3D**. Así un móvil
+  antiguo no se queda sin memoria al entrar.
 - La calidad se elige por equipo: baja en móvil, red lenta, poca memoria o pocos
   núcleos; alta solo en pantallas de 1440 px o más con memoria y núcleos
   suficientes; media en el resto. Se puede forzar con `?calidad=alta`,
-  `?calidad=media` o `?calidad=baja`. El visor ajusta `render-scale` (1, 0.9 o
-  0.7), sombra y exposición según la calidad.
+  `?calidad=media` o `?calidad=baja`. El visor ajusta `render-scale` (1, 0.85 o
+  0.65), sombra y exposición según la calidad. También baja a la versión ligera si
+  `downlink` es menor de 4 Mbps o el `rtt` supera 300 ms.
 - El `model-viewer` ocupa el avatar con `position: absolute; inset: 0`. Sin eso,
   el contenedor con `min-height` deja altura cero y el modelo activo nunca se
   muestra aunque la fila exista.
@@ -220,15 +233,18 @@ Funciones clave:
   sin recomprimir: un solo archivo que ocupa las tres versiones. Si supera
   150 MB tampoco se recomprime. Solo los modelos sin compresión se convierten en
   tres GLB autocontenidos con texturas comprimidas y geometría meshopt: alta
-  (2048 px), media (1024 px) y baja (512 px). La versión baja queda pensada para
-  equipos y móviles de gama baja.
+  (2048 px), media (768 px) y baja (256 px con meshopt alto). La versión baja queda
+  pensada para equipos y móviles de gama baja.
+- Debajo del modelo activo, **Póster 2D de bienvenida** permite elegir una imagen
+  PNG, JPG, WebP o SVG y guardarla en `poster_url`; **Usar personaje** vuelve al
+  SVG por defecto. La imagen se sube al mismo almacenamiento.
 - Las versiones se suben al almacenamiento de archivos y se guardan en
   `mt_models`. Al activar una, la anterior se desactiva. Solo el superadmin sube,
   activa o quita modelos. **Quitar** borra la ficha y, si la Edge Function
   `delete-asset` está desplegada, también los archivos; si no lo está, la ficha se
   borra igual y los archivos quedan donde estén.
-- `sw.js` guarda en caché el visor, el decodificador y los modelos (incluidos los
-  de Cloudinary) para no descargarlos en cada visita. La revalidación es como
+- `sw.js` guarda en caché el visor, el decodificador, los modelos y el póster
+  (incluidos los de Cloudinary) para no descargarlos en cada visita. La revalidación es como
   máximo una vez al día, porque las URLs de subida llevan marca de tiempo.
 - `docs/assets/models/asistente.glb` es solo un respaldo local opcional. El
   modelo real se sube desde Configuración.
@@ -279,10 +295,14 @@ Funciones clave:
   cuenta. `default_repository` es solo el valor inicial opcional.
 - No usar `user_metadata` para autorizar; el rol vive en `mt_profiles`.
 - No dar a `admin` ni a `monitor` acceso a `mt_account_key`.
-- La bienvenida es la raíz de menutech.org y aparece en cada entrada, incluso sin
-  sesión. Los perfiles activos ven su nombre y el botón **Comenzar**; el monitor
-  entra directo a `monitoreo.html`. El primer mensaje del globo es fijo y siempre
-  va primero; no añadir emojis.
+- La raíz de menutech.org es la bienvenida y se ve siempre. **Comenzar** lleva a
+  `login.html` sin sesión. Con sesión, el destino es chat para dev/admin,
+  Configuración para un superadmin sin cuenta y `monitoreo.html` para monitor. El
+  primer mensaje del globo es fijo y siempre va primero; no añadir emojis.
+- El póster 2D se muestra mientras carga el 3D. El valor por defecto es
+  `docs/assets/personaje.svg`; el superadmin puede cambiarlo en Configuración y se
+  guarda en `mt_models.poster_url`. En equipos muy limitados no se carga el 3D
+  solo: se muestra el póster y **Ver en 3D**.
 - El modelo se muestra con `model-viewer` local y el decodificador meshopt local.
   No cargar el visor desde una CDN ni mostrar marcas de almacenamiento en la
   interfaz. El campo de Configuración se llama **Modelo de bienvenida**.
@@ -292,9 +312,10 @@ Funciones clave:
   bienvenida muestre el modelo antes de iniciar sesión.
 - Las subidas nunca guardan el archivo original sin tocar: o se empaqueta en un
   GLB autocontenido, o se generan tres GLB comprimidos (alta, media y baja) con
-  geometría meshopt y texturas de 2048, 1024 y 512 px. La única excepción son los
-  modelos que ya llegan comprimidos (Draco, KTX2, meshopt) o superan 150 MB: se
-  suben tal cual, sin recomprimir, y las tres versiones apuntan al mismo archivo.
+  geometría meshopt y texturas de 2048, 768 y 256 px. La versión baja usa meshopt
+  alto. La única excepción son los modelos que ya llegan comprimidos (Draco, KTX2,
+  meshopt) o superan 150 MB: se suben tal cual, sin recomprimir, y las tres
+  versiones apuntan al mismo archivo.
 - Un modelo comprimido nunca debe rechazarse por su compresión. El visor local ya
   decodifica Draco y KTX2, así que el aviso solo informa de que no se recomprime.
 - El bloque binario del `.gltf` sí es obligatorio; una textura ausente se sustituye
@@ -302,21 +323,23 @@ Funciones clave:
 - Las credenciales de Cloudinary que se pueden poner en `config.js` son solo el
   nombre de la cuenta y una preset sin firma. La API key y el secreto nunca van en
   `docs/`; si se necesitan subidas firmadas, van en una Edge Function.
-- `sw.js` solo cachea el visor, el decodificador y los modelos. No cachear HTML,
-  respuestas de Auth ni datos de objetivos.
-- `monitor` no entra al chat ni ve cuentas, claves o ideas. Si se abre
-  `chat.html`, el chat lo redirige a `monitoreo.html`.
+- `sw.js` solo cachea el visor, el decodificador, los modelos y el póster. No
+  cachear HTML, respuestas de Auth ni datos de objetivos.
+- `monitor` no entra al chat ni ve cuentas, claves o ideas. Ve la bienvenida y,
+  sin sesión, **Comenzar** lo lleva al login. Si se abre `chat.html`, el chat lo
+  redirige a `monitoreo.html`.
 - Solo el superadmin crea objetivos en Configuración, los asigna y aprueba o
   devuelve en `monitoreo.html`. Un dev solo puede cambiar el estado de su propia
   asignación entre `pendiente` y `en_revision`; nunca puede aprobarse.
-- Admin y monitor ven los objetivos y sus fechas en `monitoreo.html`, pero no
-  escriben ni aprueban. No se muestra el estado de conexión de cada persona.
+- Admin y monitor ven el reporte de objetivos y fechas en `monitoreo.html`, pero
+  no escriben ni aprueban. El reporte muestra solo devs, por defecto a todos a la
+  vez y sin repetir el nombre; al pulsar un dev se filtra a esa persona.
 - Las ideas las puede proponer cualquier perfil activo excepto `monitor`. El
   superadmin puede borrarlas; el autor puede borrar la suya mientras siga `nueva`.
 - La interfaz es visual y limpia: paneles flotantes, pestañas de devs, tarjetas,
-  avatares, tachado y animaciones. No añadir contadores, resúmenes ni párrafos
-  explicativos. Las etiquetas cortas (`Pendiente`, `En revisión`, `Completado`)
-  sí son válidas.
+  avatares, tachado y animaciones. El chat no añade contadores ni párrafos
+  explicativos; el reporte sí puede mostrar conteos breves por dev. Las etiquetas
+  cortas (`Pendiente`, `En revisión`, `Completado`) sí son válidas.
 - Configuración es privada del superadmin. No mostrar su enlace a nadie más. La
   cuadrícula pinta una tarjeta por persona: la del superadmin (cuenta principal) y
   una por `dev` con su cuenta. `admin` y `monitor` tienen tarjeta sin cuenta y un
@@ -380,14 +403,17 @@ servidor local que simula Supabase y OpenHands:
   composer), login, móvil.
 - Paneles: los paneles flotan y no mueven el chat; Configuración crea objetivos
   con chips y enlace de repositorio; dev ve solo sus objetivos y envía a revisión;
-  `monitoreo.html` permite al superadmin aprobar objetivos e ideas, y muestra a
-  admin y monitor las pestañas de devs sin acciones ni estado de conexión.
-  Monitor no ve chat ni ideas; ideas con autor y filtro; móvil sin
+  `monitoreo.html` permite al superadmin aprobar objetivos e ideas. El reporte
+  muestra por defecto a todos los devs una sola vez, sin admin/superadmin; al
+  pulsar un dev filtra solo a esa persona y **Todos** vuelve al conjunto. Admin y
+  monitor no ven acciones de aprobación. Monitor no ve chat ni ideas; ideas con
+  autor y filtro; móvil sin
   desbordamiento horizontal. Configuración muestra solo la tarjeta principal
   cuando no hay devs y una tarjeta por persona cuando existen, dos por fila de
   465 px; la de `admin`/`monitor` no pinta cuenta. Con la inserción de cuentas
   bloqueada, la tarjeta muestra el motivo y **Crear tarjeta** vuelve a crear la
-  cuenta al desbloquearla.
+  cuenta al desbloquearla. El póster 2D se puede subir y guardar en
+  `mt_models.poster_url`.
 - La base se prueba con PostgreSQL real y stubs de `auth`/`vault`: RLS por rol,
   `mt_create_objective`, `mt_models`/`mt_activate_model`, transiciones de estado,
   eventos y borrado. El script vive en `/tmp/mtpgt` (no se versiona) y debe
@@ -398,15 +424,14 @@ servidor local que simula Supabase y OpenHands:
   existen `#account-key`, `#account-slug` ni `#account-repo`; que sí existen
   `#user-role`, el selector de rol en cada fila de usuario y `#repo-select` en el
   chat; y que no hay desbordamiento horizontal en móvil.
-- Bienvenida: la raíz sirve la bienvenida incluso sin sesión y pide el modelo
-  activo de `mt_models` antes de autenticarse, primer mensaje fijo, segundo
-  mensaje, sin marcas ni emojis, monitor redirigido a `monitoreo.html`, superadmin
-  sin cuenta a Configuración, dev/admin a `chat.html`, login por rol,
-  service worker registrado, sin desbordamiento en móvil y selección de calidad
-  (alta/media/baja y móvil). El modelo se sube con `.gltf` + `.bin` + texturas y
-  con `.glb`; se comprueban tres versiones de tamaño decreciente, guardado activo,
-  aviso sin almacenamiento, detección de texturas faltantes, borrado y que la
-  segunda carga no vuelve a descargar el modelo.
+- Bienvenida: la raíz muestra la bienvenida con o sin sesión y pide el modelo
+  activo de `mt_models`, muestra el póster por defecto, el primer mensaje fijo y
+  el botón **Comenzar** grande. Sin sesión, **Comenzar** lleva a `login.html`; con
+  sesión, monitor va a `monitoreo.html`, superadmin sin cuenta a Configuración y
+  dev/admin a `chat.html`. Se prueba la selección de calidad (alta/media/baja y móvil), el
+  póster guardado en Configuración, el modo de equipo muy limitado (póster y
+  **Ver en 3D** sin cargar el modelo solo), service worker, sin desbordamiento en
+  móvil y rotación sin zoom.
 - Modelos comprimidos y empaquetado: un `.glb` con Draco se acepta sin error, se
   sube una sola vez y las tres versiones apuntan al mismo archivo; un `.gltf` sin
   comprimir sigue generando tres versiones; una textura ausente avisa y no
@@ -425,18 +450,20 @@ cd /tmp/menutech-ui
 node test.mjs
 ```
 
-Comprueba bienvenida anónima con modelo activo, chat con paneles flotantes,
-creación de objetivos en Configuración, aprobación de objetivos e ideas en
-`monitoreo.html`, permisos de superadmin/admin/monitor, redirección del monitor,
-móvil sin desbordamiento y las rutas nuevas.
+Comprueba la bienvenida en la raíz con póster y modelo, el acceso sin sesión,
+chat con paneles flotantes, creación de objetivos y póster en Configuración,
+aprobación de objetivos e ideas en `monitoreo.html`, reporte por defecto de todos
+los devs con filtro individual, permisos de admin/monitor, redirección del monitor,
+modo de equipo muy limitado, móvil sin
+desbordamiento y las rutas nuevas.
 
 ## Puesta en marcha
 
 1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql`,
    `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql`,
    `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql`,
-   `007_menutech_models.sql`, `008_menutech_diagnose.sql` y
-   `009_menutech_public_model.sql`.
+   `007_menutech_models.sql`, `008_menutech_diagnose.sql`,
+   `009_menutech_public_model.sql` y `010_menutech_poster.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
@@ -454,8 +481,9 @@ móvil sin desbordamiento y las rutas nuevas.
    formato y la carpeta `menutech/modelos`. No hace falta pegar la API key ni el
    secreto.
 7. En Configuración, sección **Modelo de bienvenida**, arrastrar el `.gltf` con su
-   `.bin` y sus texturas `.png`, o un `.glb`. Al terminar, activar el modelo. La
-   bienvenida lo usará en la siguiente visita.
+   `.bin` y sus texturas `.png`, o un `.glb`. Al terminar, activar el modelo y,
+   si hace falta, elegir un **Póster 2D** para la carga. La bienvenida lo usará en
+   la siguiente visita.
 8. En Configuración, sección **Objetivos**, escribir el primer objetivo, elegir
    devs y, si hace falta, pegar el enlace del repositorio. En `monitoreo.html` el
    superadmin aprueba o devuelve objetivos e ideas. El panel **Ideas** queda a la

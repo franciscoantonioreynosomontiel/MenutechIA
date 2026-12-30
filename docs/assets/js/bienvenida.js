@@ -1,7 +1,5 @@
 import {
   CONFIG,
-  escapeHtml,
-  friendlyError,
   getAuthContext,
   isMonitor,
   isSuperadmin,
@@ -20,6 +18,7 @@ const DEFAULT_EXTRA_MESSAGES = [
 const MODEL_CACHE_KEY = 'menutech.modelo.bienvenida.v2';
 const MODEL_CACHE_TTL = 30 * 60 * 1000;
 const DEFAULT_MODELS = ['assets/models/asistente.glb', 'assets/models/asistente.gltf'];
+const DEFAULT_POSTER = 'assets/personaje.svg';
 
 const nodes = {
   user: document.getElementById('welcome-user'),
@@ -30,6 +29,8 @@ const nodes = {
   live: document.getElementById('welcome-live'),
   fallback: document.getElementById('welcome-fallback'),
   model: document.getElementById('welcome-model'),
+  poster: document.getElementById('welcome-poster'),
+  view3d: document.getElementById('welcome-3d'),
 };
 
 const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
@@ -151,12 +152,17 @@ function pickQuality() {
   const connection = navigator.connection || {};
   const memory = Number(navigator.deviceMemory || 0);
   const cores = Number(navigator.hardwareConcurrency || 0);
-  const slowNetwork = connection.saveData || ['slow-2g', '2g', '3g'].includes(connection.effectiveType);
+  const oldAndroid = /Android\s[0-6]\./i.test(navigator.userAgent || '');
+  const downlink = Number(connection.downlink || 0);
+  const slowNetwork = connection.saveData
+    || ['slow-2g', '2g', '3g'].includes(connection.effectiveType)
+    || (downlink && downlink < 4)
+    || Number(connection.rtt || 0) > 300;
   const smallScreen = window.matchMedia?.('(max-width: 560px)')?.matches;
 
-  if (slowNetwork || smallScreen || (memory && memory <= 2) || (cores && cores <= 4)) return 'low';
+  if (oldAndroid || slowNetwork || smallScreen || (memory && memory <= 4) || (cores && cores <= 4)) return 'low';
   if (
-    memory >= 8 &&
+    memory >= 12 &&
     cores >= 8 &&
     window.innerWidth >= 1440 &&
     (!connection.effectiveType || connection.effectiveType === '4g')
@@ -194,17 +200,50 @@ function candidatesFor(model, quality) {
   return urls;
 }
 
-function showFallback() {
+function supportsWebGL() {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+function veryLowPower() {
+  const connection = navigator.connection || {};
+  const memory = Number(navigator.deviceMemory || 0);
+  const cores = Number(navigator.hardwareConcurrency || 0);
+  const oldAndroid = /Android\s[0-6]\./i.test(navigator.userAgent || '');
+  if (oldAndroid || connection.saveData || ['slow-2g', '2g'].includes(connection.effectiveType)) return true;
+  return Boolean((memory && memory <= 4) || (cores && cores <= 2));
+}
+
+function setPoster(url) {
+  if (!nodes.poster) return;
+  nodes.poster.onerror = () => {
+    nodes.poster.onerror = null;
+    nodes.poster.src = DEFAULT_POSTER;
+  };
+  nodes.poster.src = url || DEFAULT_POSTER;
+}
+
+function showFallback({ offer3d = false } = {}) {
   nodes.model.classList.remove('is-visible');
   nodes.fallback.classList.remove('is-hidden');
+  nodes.view3d?.classList.toggle('hidden', !offer3d);
 }
 
 function showModel() {
+  nodes.view3d?.classList.add('hidden');
   nodes.model.classList.add('is-visible');
   nodes.fallback.classList.add('is-hidden');
 }
 
-async function initModel() {
+let modelLoading = false;
+
+async function initModel({ force = false } = {}) {
+  if (modelLoading) return;
+  modelLoading = true;
   let defined = false;
   try {
     defined = await Promise.race([
@@ -214,8 +253,9 @@ async function initModel() {
   } catch {
     defined = false;
   }
-  if (!defined || !customElements.get('model-viewer')) {
+  if (!defined || !customElements.get('model-viewer') || !supportsWebGL()) {
     showFallback();
+    modelLoading = false;
     return;
   }
 
@@ -240,10 +280,18 @@ async function initModel() {
     else clearModelCache();
   }
 
+  setPoster(CONFIG.welcome?.posterUrl || model?.poster_url || DEFAULT_POSTER);
+
+  if (!force && veryLowPower()) {
+    showFallback({ offer3d: true });
+    modelLoading = false;
+    return;
+  }
+
   const settings = {
-    high: { renderScale: 1, shadow: 0.7, exposure: 1.03 },
-    medium: { renderScale: 0.9, shadow: 0.45, exposure: 1.05 },
-    low: { renderScale: 0.7, shadow: 0, exposure: 1.08 },
+    high: { renderScale: 1, shadow: 0.6, exposure: 1.03 },
+    medium: { renderScale: 0.85, shadow: 0.3, exposure: 1.05 },
+    low: { renderScale: 0.65, shadow: 0, exposure: 1.08 },
   }[quality];
   nodes.model.setAttribute('render-scale', String(settings.renderScale));
   nodes.model.setAttribute('shadow-intensity', String(settings.shadow));
@@ -252,12 +300,10 @@ async function initModel() {
     nodes.model.setAttribute(attribute, '');
   }
 
-  const poster = CONFIG.welcome?.posterUrl || model?.poster_url;
-  if (poster) nodes.model.setAttribute('poster', poster);
-
   const candidates = candidatesFor(model, quality);
   if (!candidates.length) {
     showFallback();
+    modelLoading = false;
     return;
   }
 
@@ -281,7 +327,6 @@ async function initModel() {
       if (current !== token) return;
       clearTimeout(timer);
       cleanup();
-      nodes.model.removeAttribute('poster');
       showModel();
     };
     const onError = () => {
@@ -322,18 +367,6 @@ async function destinationFor(profile) {
   }
 }
 
-function showFatal(error) {
-  document.body.innerHTML = `
-    <div class="page-center">
-      <div class="card fatal-card">
-        <div class="auth-brand">MenutechIA</div>
-        <h1>No se pudo abrir la bienvenida</h1>
-        <p class="muted">${escapeHtml(friendlyError(error, 'Revisa la configuración interna.'))}</p>
-        <a class="btn btn-primary" href="login.html">Volver a entrar</a>
-      </div>
-    </div>`;
-}
-
 async function boot() {
   nodes.bubble.addEventListener('click', advance);
   nodes.bubble.addEventListener('keydown', (event) => {
@@ -346,14 +379,8 @@ async function boot() {
   let ctx = null;
   try {
     ctx = await getAuthContext();
-  } catch (error) {
-    showFatal(error);
-    return;
-  }
-
-  if (ctx && isMonitor(ctx.profile)) {
-    location.replace('monitoreo.html');
-    return;
+  } catch {
+    ctx = null;
   }
 
   if (ctx) {
@@ -363,7 +390,7 @@ async function boot() {
       try {
         await signOut();
       } finally {
-        location.replace('login.html');
+        location.replace('index.html');
       }
     });
     destination = await destinationFor(ctx.profile);
@@ -380,6 +407,11 @@ async function boot() {
   });
 
   registerModelCache();
+  setPoster(DEFAULT_POSTER);
+  nodes.view3d?.addEventListener('click', () => {
+    nodes.view3d.classList.add('hidden');
+    initModel({ force: true }).catch(() => showFallback());
+  });
   initModel().catch(() => showFallback());
 }
 

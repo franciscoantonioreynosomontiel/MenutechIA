@@ -5,6 +5,7 @@ import {
   dbActivateModel,
   dbCreateModel,
   dbDeleteModel,
+  dbSetModelPoster,
   deleteModelAssets,
   el,
   escapeHtml,
@@ -18,9 +19,9 @@ import {
 import { BLANK_TEXTURE, buildGlb, compressionLabels, mimeOf, readGlb } from './gltf-pack.js';
 
 const VARIANTS = [
-  { tier: 'high', maxTextureSize: 2048, quality: 0.86, label: 'alta' },
-  { tier: 'medium', maxTextureSize: 1024, quality: 0.82, label: 'media' },
-  { tier: 'low', maxTextureSize: 512, quality: 0.78, label: 'baja' },
+  { tier: 'high', maxTextureSize: 2048, quality: 0.85, meshoptLevel: 'medium', label: 'alta' },
+  { tier: 'medium', maxTextureSize: 768, quality: 0.75, meshoptLevel: 'medium', label: 'media' },
+  { tier: 'low', maxTextureSize: 256, quality: 0.62, meshoptLevel: 'high', label: 'baja' },
 ];
 const MAX_SOURCE_BYTES = 250 * 1024 * 1024;
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
@@ -47,6 +48,25 @@ const TEMPLATE = `
           <span data-storage-state>Comprobando almacenamiento</span>
         </span>
         <span class="model-status-meta" data-active-meta></span>
+      </div>
+    </div>
+
+    <div class="model-poster-card">
+      <div class="model-poster-preview">
+        <img data-poster-img src="assets/personaje.svg" alt="Póster de bienvenida" />
+      </div>
+      <div class="model-poster-copy">
+        <div class="model-poster-head">
+          <span class="model-status-label">Póster 2D de bienvenida</span>
+          <span class="model-poster-note" data-poster-note>Personaje por defecto</span>
+        </div>
+        <p class="model-note">Se muestra mientras carga el modelo 3D. Usa una imagen vertical del mismo personaje.</p>
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden data-poster-input />
+        <div class="model-poster-actions">
+          <button class="btn btn-sm btn-primary" type="button" data-poster-pick>Elegir imagen</button>
+          <button class="btn btn-sm" type="button" data-poster-save disabled>Guardar póster</button>
+          <button class="btn btn-sm btn-ghost" type="button" data-poster-reset disabled>Usar personaje</button>
+        </div>
       </div>
     </div>
 
@@ -102,7 +122,7 @@ const TEMPLATE = `
           <button class="btn btn-primary" type="button" data-upload disabled>Comprimir y subir</button>
           <div class="model-storage-copy">
             <span class="model-note" data-storage-note></span>
-            <span class="model-tiers" data-tiers><span>Alta 2048</span><span>Media 1024</span><span>Baja 512</span></span>
+            <span class="model-tiers" data-tiers><span>Alta 2048</span><span>Media 768</span><span>Baja 256</span></span>
           </div>
         </div>
 
@@ -397,6 +417,12 @@ export async function mountModelManager({ root, refreshButton }) {
     previewNote: root.querySelector('[data-preview-note]'),
     previewEmpty: root.querySelector('[data-preview-empty]'),
     list: root.querySelector('[data-list]'),
+    posterImg: root.querySelector('[data-poster-img]'),
+    posterNote: root.querySelector('[data-poster-note]'),
+    posterInput: root.querySelector('[data-poster-input]'),
+    posterPick: root.querySelector('[data-poster-pick]'),
+    posterSave: root.querySelector('[data-poster-save]'),
+    posterReset: root.querySelector('[data-poster-reset]'),
   };
 
   const state = {
@@ -414,6 +440,8 @@ export async function mountModelManager({ root, refreshButton }) {
     busy: false,
     dbError: null,
     autoName: '',
+    posterFile: null,
+    posterPreview: '',
   };
 
   try {
@@ -455,6 +483,7 @@ export async function mountModelManager({ root, refreshButton }) {
     nodes.folderInput.disabled = busy;
     nodes.clear.disabled = busy;
     nodes.upload.textContent = busy ? label || 'Trabajando…' : uploadLabel();
+    renderPoster();
   }
 
   function uploadLabel() {
@@ -478,6 +507,29 @@ export async function mountModelManager({ root, refreshButton }) {
   function previewUrl(model) {
     if (!model) return CONFIG.welcome?.modelUrl || '';
     return model.gltf_medium_url || model.gltf_high_url || model.gltf_low_url || '';
+  }
+
+  function clearPosterSelection() {
+    if (state.posterPreview) URL.revokeObjectURL(state.posterPreview);
+    state.posterFile = null;
+    state.posterPreview = '';
+    nodes.posterInput.value = '';
+  }
+
+  function renderPoster() {
+    if (!nodes.posterImg) return;
+    const model = activeModel();
+    const saved = model?.poster_url || '';
+    const src = state.posterPreview || saved || 'assets/personaje.svg';
+    if (nodes.posterImg.getAttribute('src') !== src) nodes.posterImg.src = src;
+    nodes.posterNote.textContent = state.posterFile
+      ? 'Listo para guardar'
+      : saved
+        ? 'Póster personalizado'
+        : 'Personaje por defecto';
+    nodes.posterPick.disabled = state.busy || !model;
+    nodes.posterSave.disabled = state.busy || !model || !state.posterFile;
+    nodes.posterReset.disabled = state.busy || !model || !saved;
   }
 
   function renderStorage() {
@@ -653,6 +705,7 @@ export async function mountModelManager({ root, refreshButton }) {
     renderStorage();
     renderFiles();
     renderStatus();
+    renderPoster();
     renderList();
   }
 
@@ -807,7 +860,7 @@ export async function mountModelManager({ root, refreshButton }) {
             glb: state.glb,
             maxTextureSize: variant.maxTextureSize,
             quality: variant.quality,
-            meshoptLevel: 'medium',
+            meshoptLevel: variant.meshoptLevel,
             onProgress,
           })
         : await optimizeGltf({
@@ -815,7 +868,7 @@ export async function mountModelManager({ root, refreshButton }) {
             resources,
             maxTextureSize: variant.maxTextureSize,
             quality: variant.quality,
-            meshoptLevel: 'medium',
+            meshoptLevel: variant.meshoptLevel,
             onProgress,
           });
       outputs.push({ ...variant, glb: result });
@@ -952,6 +1005,66 @@ export async function mountModelManager({ root, refreshButton }) {
     }
   }
 
+  function choosePoster(file) {
+    if (!file) return;
+    const validType = /^image\/(png|jpe?g|webp|svg\+xml)$/i.test(file.type || '');
+    const validName = /\.(png|jpe?g|webp|svg)$/i.test(file.name || '');
+    if (!validType && !validName) {
+      setError('El póster debe ser PNG, JPG, WebP o SVG.');
+      return;
+    }
+    clearPosterSelection();
+    state.posterFile = file;
+    state.posterPreview = URL.createObjectURL(file);
+    setError();
+    renderPoster();
+  }
+
+  async function savePoster() {
+    const model = activeModel();
+    if (!model || !state.posterFile || state.busy) return;
+    setBusy(true, 'Guardando póster…');
+    try {
+      const stamp = Date.now().toString(36);
+      const base = slugify(model.name || 'personaje');
+      const uploaded = await uploadAsset(state.posterFile, 'image', {
+        publicId: `${base}-poster-${stamp}`,
+        fileName: `${base}-poster.${(state.posterFile.name.split('.').pop() || 'png').toLowerCase()}`,
+        mimeType: state.posterFile.type || 'image/png',
+      });
+      await dbSetModelPoster(model.id, uploaded.url);
+      state.models = state.models.map((item) =>
+        item.id === model.id ? { ...item, poster_url: uploaded.url } : item,
+      );
+      clearPosterSelection();
+      render();
+      toast('Póster guardado.', { type: 'success' });
+    } catch (error) {
+      setError(friendlyError(error, 'No se pudo guardar el póster.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetPoster() {
+    const model = activeModel();
+    if (!model || state.busy) return;
+    setBusy(true, 'Quitando póster…');
+    try {
+      await dbSetModelPoster(model.id, null);
+      state.models = state.models.map((item) =>
+        item.id === model.id ? { ...item, poster_url: null } : item,
+      );
+      clearPosterSelection();
+      render();
+      toast('Se usará el personaje por defecto.', { type: 'success' });
+    } catch (error) {
+      setError(friendlyError(error, 'No se pudo quitar el póster.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleListClick(event) {
     const activate = event.target.closest('[data-activate]');
     if (activate) {
@@ -1009,6 +1122,10 @@ export async function mountModelManager({ root, refreshButton }) {
   nodes.name.addEventListener('input', () => {
     if (nodes.name.value !== state.autoName) state.autoName = '';
   });
+  nodes.posterPick.addEventListener('click', () => nodes.posterInput.click());
+  nodes.posterInput.addEventListener('change', () => choosePoster(nodes.posterInput.files?.[0]));
+  nodes.posterSave.addEventListener('click', savePoster);
+  nodes.posterReset.addEventListener('click', resetPoster);
 
   for (const name of ['dragenter', 'dragover']) {
     nodes.drop.addEventListener(name, (event) => {

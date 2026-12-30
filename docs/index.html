@@ -33,14 +33,11 @@
         </div>
 
         <div class="welcome-avatar">
-          <div class="welcome-fallback" id="welcome-fallback" aria-hidden="true">
-            <span class="fallback-ring fallback-ring-one"></span>
-            <span class="fallback-ring fallback-ring-two"></span>
-            <div class="fallback-head">
-              <span class="fallback-eye fallback-eye-left"></span>
-              <span class="fallback-eye fallback-eye-right"></span>
-              <span class="fallback-smile"></span>
-            </div>
+          <div class="welcome-fallback" id="welcome-fallback">
+            <span class="fallback-ring fallback-ring-one" aria-hidden="true"></span>
+            <span class="fallback-ring fallback-ring-two" aria-hidden="true"></span>
+            <img class="welcome-poster" id="welcome-poster" src="assets/personaje.svg" alt="Personaje de bienvenida" />
+            <button class="welcome-3d hidden" id="welcome-3d" type="button">Ver en 3D</button>
           </div>
           <model-viewer
             id="welcome-model"

@@ -15,7 +15,7 @@ Solo objetos con prefijo `mt_` y funciones `mt_*`:
   objetivos (con enlace de repositorio opcional), asignaciones por dev, bitácora
   y propuestas del equipo.
 - `mt_models`: las tres versiones comprimidas del modelo de bienvenida (alta,
-  media y baja). Solo una puede estar activa.
+  media y baja) y el póster 2D opcional. Solo una puede estar activa.
 - `mt_account_key(account_id)`: devuelve la clave solo a quien puede usar la cuenta.
 - `mt_set_secret(nombre, clave)`: guarda o rota una clave en Vault. Solo el
   administrador.
@@ -24,7 +24,8 @@ Solo objetos con prefijo `mt_` y funciones `mt_*`:
   crea el objetivo, asigna devs activos, guarda el enlace de repositorio opcional
   y convierte una idea si se indica.
 - `mt_activate_model(id)`: solo superadmin; activa un modelo y desactiva el
-  anterior. Los perfiles activos solo pueden leer el modelo activo.
+  anterior. Los perfiles activos y la bienvenida pública solo leen el modelo
+  activo.
 - Políticas RLS para que cada usuario vea únicamente lo que le corresponde.
 
 ## 1. Ejecutar las migraciones
@@ -41,17 +42,19 @@ supabase/migrations/006_menutech_objective_repo.sql
 supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
 supabase/migrations/009_menutech_public_model.sql
+supabase/migrations/010_menutech_poster.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
 un admin o monitor use una cuenta aunque quede a su nombre. La cuarta añade
-el rol `monitor` y el estado de conexión de cada perfil. La quinta añade objetivos,
+el rol `monitor` y el estado activo de cada perfil. La quinta añade objetivos,
 asignaciones, actividad e ideas; además deja al `monitor` sin acceso a cuentas,
 chats ni ideas. La sexta añade el enlace de repositorio por objetivo y permite que
 un dev lea el nombre de quien propuso una idea. La séptima añade `mt_models` y
 `mt_activate_model` para el modelo 3D de la bienvenida. La octava añade
 `mt_diagnose`, que dice si la sesión puede crear tarjetas y guardar claves sin
-dejar nada escrito.
+dejar nada escrito. La novena permite leer el modelo activo sin sesión para la
+bienvenida. La décima asegura la columna `poster_url` en instalaciones antiguas.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.

@@ -4,6 +4,8 @@ import {
   getAuthContext,
   getSession,
   isMonitor,
+  isSuperadmin,
+  loadAccounts,
   signIn,
 } from './core.js';
 
@@ -34,7 +36,13 @@ function setBusy(busy) {
 
 async function destinationFor(ctx) {
   if (isMonitor(ctx.profile)) return 'monitoreo.html';
-  return 'index.html';
+  if (!isSuperadmin(ctx.profile)) return 'chat.html';
+  try {
+    const accounts = await loadAccounts();
+    return accounts.some((account) => account.owner_id === ctx.profile.id) ? 'chat.html' : 'configuracion.html';
+  } catch {
+    return 'chat.html';
+  }
 }
 
 async function boot() {
