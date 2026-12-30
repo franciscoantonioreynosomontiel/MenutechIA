@@ -187,10 +187,12 @@ Funciones clave:
   núcleos; alta en pantallas grandes con recursos suficientes; media en el resto.
   Se puede forzar con `?calidad=alta`, `?calidad=media` o `?calidad=baja`.
 - La gestión del modelo vive en Configuración, debajo de las tarjetas de usuarios.
-  El superadmin arrastra `.gltf` (con `.bin` y texturas `.png`) o un `.glb`, y se
-  generan tres GLB autocontenidos con texturas comprimidas y geometría meshopt:
-  alta (2048 px), media (1024 px) y baja (512 px). La versión baja queda pensada
-  para equipos y móviles de gama baja.
+  El superadmin arrastra, elige archivos o elige una carpeta completa. Con `.gltf`
+  debe incluir su `.bin` y las texturas; con `.glb` no hacen falta archivos
+  aparte. La sección muestra el tipo de cada archivo y el estado de modelo, datos
+  y texturas. Se generan tres GLB autocontenidos con texturas comprimidas y
+  geometría meshopt: alta (2048 px), media (1024 px) y baja (512 px). La versión
+  baja queda pensada para equipos y móviles de gama baja.
 - Las tres versiones se suben al almacenamiento de archivos y se guardan en
   `mt_models`. Al activar una, la anterior se desactiva. Solo el superadmin sube,
   activa o quita modelos.
