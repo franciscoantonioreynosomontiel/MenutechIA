@@ -74,7 +74,7 @@ Supabase
 
 `docs/index.html` muestra un personaje con `model-viewer`, un globo de texto encima
 y el botón **Comenzar**. El primer mensaje siempre es
-`Bienvenido al departamento de sistemas.`; los siguientes se editan en
+`Bienvenidos al departamento de sistemas de Menutech.`; los siguientes se editan en
 `docs/assets/js/config.js` dentro de `welcome.messages`. No se usan emojis.
 `docs/login.html` es el acceso y `docs/bienvenida.html` redirige a la raíz.
 
