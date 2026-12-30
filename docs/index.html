@@ -3,85 +3,68 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Chat · MenutechIA</title>
-    <meta name="description" content="Chat con el agente para resolver problemas del proyecto" />
+    <title>MenutechIA</title>
+    <meta name="description" content="Bienvenida a MenutechIA" />
     <meta name="theme-color" content="#faf7f2" />
     <link rel="stylesheet" href="assets/styles.css" />
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
   </head>
-  <body class="page-chat">
-    <div class="app">
-      <div class="panel-edge panel-edge-left" id="objectives-root"></div>
-
-      <aside class="sidebar">
-        <div class="account-box hidden" id="account-box">
-          <label for="account-select">Cuenta</label>
-          <select id="account-select"></select>
-        </div>
-        <div class="account-box hidden" id="repo-box">
-          <label for="repo-select">Repositorio</label>
-          <select id="repo-select"></select>
-        </div>
-        <button class="btn btn-primary" id="new-conversation" type="button">Nueva conversación</button>
-        <div class="sidebar-section-label">
-          <span>Conversaciones</span>
-          <button class="btn btn-ghost btn-sm" id="refresh-history" type="button" title="Actualizar">↻</button>
-        </div>
-        <div class="conv-list" id="conversation-list"></div>
-        <div class="sidebar-foot">
-          <div class="user-chip">
-            <div class="user-email" id="user-email"></div>
-          </div>
-          <div class="row sidebar-actions">
-            <a class="btn btn-ghost btn-sm hidden" id="config-link" href="configuracion.html">Configuración</a>
-            <button class="btn btn-ghost btn-sm" id="logout" type="button">Salir</button>
-          </div>
-        </div>
-      </aside>
-
-      <main class="main">
-        <header class="topbar">
-          <div class="topbar-left">
-            <span class="conv-title" id="conv-title"></span>
-            <span class="pill pill-account hidden" id="account-pill"></span>
-          </div>
-          <span class="topbar-meta">
-            <span class="pill pill-readonly hidden" id="readonly-badge">Solo lectura</span>
-            <span class="pill pill-auto hidden" id="auto-badge" title="Los cambios se publican en la rama principal al terminar">Automático</span>
-            <span class="pill hidden" id="run-status"></span>
-          </span>
-        </header>
-
-        <div class="chat-scroll" id="chat-scroll">
-          <div class="chat-inner" id="messages"></div>
-        </div>
-
-        <div class="composer-wrap">
-          <div class="readonly-bar hidden" id="readonly-bar">Solo lectura.</div>
-          <div class="composer" id="composer">
-            <div class="sending-indicator" id="sending">
-              <span class="spinner"></span>
-              <span>Trabajando…</span>
-            </div>
-            <form id="composer-form">
-              <div class="composer-box">
-                <label for="prompt" class="hidden">Instrucción</label>
-                <textarea id="prompt" rows="1" placeholder="Escribe lo que necesitas…"></textarea>
-                <button class="send" id="send" type="submit" aria-label="Enviar">➤</button>
-              </div>
-            </form>
-            <div class="composer-meta">
-              <span id="composer-status"></span>
-            </div>
-          </div>
-        </div>
-      </main>
-
-      <div class="panel-edge panel-edge-right" id="ideas-root"></div>
+  <body class="welcome-page">
+    <div class="welcome-backdrop" aria-hidden="true">
+      <span class="welcome-halo welcome-halo-one"></span>
+      <span class="welcome-halo welcome-halo-two"></span>
     </div>
+
+    <header class="welcome-top">
+      <span class="welcome-brand">MenutechIA</span>
+      <div class="welcome-top-actions">
+        <span class="welcome-user" id="welcome-user"></span>
+        <button class="btn btn-ghost btn-sm hidden" id="welcome-logout" type="button">Salir</button>
+      </div>
+    </header>
+
+    <main class="welcome-stage">
+      <h1 class="sr-only">Bienvenida</h1>
+
+      <div class="welcome-figure">
+        <div class="welcome-bubble" id="welcome-bubble" role="button" tabindex="0">
+          <p class="welcome-bubble-text" id="welcome-bubble-text">Bienvenido al departamento de sistemas.</p>
+          <span class="welcome-bubble-tail" aria-hidden="true"></span>
+        </div>
+
+        <div class="welcome-avatar">
+          <div class="welcome-fallback" id="welcome-fallback" aria-hidden="true">
+            <span class="fallback-ring fallback-ring-one"></span>
+            <span class="fallback-ring fallback-ring-two"></span>
+            <div class="fallback-head">
+              <span class="fallback-eye fallback-eye-left"></span>
+              <span class="fallback-eye fallback-eye-right"></span>
+              <span class="fallback-smile"></span>
+            </div>
+          </div>
+          <model-viewer
+            id="welcome-model"
+            class="welcome-model"
+            alt="Asistente del departamento de sistemas"
+            camera-controls
+            touch-action="pan-y"
+            interaction-prompt="none"
+            autoplay
+            environment-image="neutral"
+            tone-mapping="neutral"
+            shadow-intensity="0.6"
+            exposure="1"
+          ></model-viewer>
+        </div>
+      </div>
+
+      <button class="btn btn-primary welcome-start" id="welcome-start" type="button" disabled>Comenzar</button>
+      <div class="sr-only" id="welcome-live" aria-live="polite"></div>
+    </main>
 
     <script src="assets/js/config.js"></script>
     <script src="assets/js/vendor/supabase.js"></script>
-    <script type="module" src="assets/js/chat.js"></script>
+    <script src="assets/js/vendor/model-viewer.min.js"></script>
+    <script type="module" src="assets/js/bienvenida.js"></script>
   </body>
 </html>

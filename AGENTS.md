@@ -8,7 +8,7 @@ Chat estático (`docs/`) sobre **OpenHands Cloud** con paneles laterales de obje
 e ideas dentro del chat. El frontend es HTML/CSS/JS; Supabase aporta Auth, Postgres con RLS y Vault
 para las claves. Se publica con GitHub Pages desde `/docs`.
 
-Antes del chat, `bienvenida.html` presenta un modelo 3D con mensajes en un globo
+Antes del chat, la raíz `index.html` presenta un modelo 3D con mensajes en un globo
 y un botón **Comenzar** que lleva a cada rol a su interfaz. Los modelos se
 comprimen en el navegador y se guardan en tres calidades (alta, media y baja).
 
@@ -26,20 +26,24 @@ rol en Configuración y solo para el superadmin**. Reglas visibles:
   Configuración.
 - Un `dev` ve solo su cuenta, su chat y sus objetivos en el panel izquierdo; puede
   cambiar de repositorio entre los de su cuenta de repositorios y proponer ideas.
-- Un perfil `admin` ve las cuentas de `dev`, su espejo y los objetivos de cada dev
-  en pestañas del panel, sin poder usar cuentas, obtener claves ni cambiar estados.
-- `monitor` solo entra al panel de objetivos a página completa: no ve chats,
-  cuentas, claves ni ideas. Su interfaz es únicamente `objetivos.html`.
+- Un perfil `admin` ve las cuentas de `dev`, su espejo, los objetivos de cada dev
+  en pestañas del panel y la página de revisión en modo lectura, sin poder usar
+  cuentas, obtener claves ni cambiar estados.
+- `monitor` solo entra a la página de revisión: no ve chats, cuentas, claves ni
+  ideas. Su interfaz es únicamente `monitoreo.html`.
 - Todos los perfiles activos excepto `monitor` pueden proponer ideas. Solo el
-  superadmin crea objetivos, los asigna y aprueba o devuelve el trabajo.
+  superadmin crea objetivos en Configuración y aprueba o devuelve objetivos e
+  ideas en `monitoreo.html`.
 
 ## Estructura
 
 ```text
-docs/index.html                 chat
+docs/index.html                 bienvenida 3D y botón Comenzar (raíz)
+docs/chat.html                  chat
 docs/login.html                 acceso
-docs/bienvenida.html            bienvenida 3D y botón Comenzar
-docs/objetivos.html             panel de objetivos del monitor
+docs/monitoreo.html             revisión de objetivos e ideas y reporte
+docs/bienvenida.html            redirección a la raíz (enlaces antiguos)
+docs/objetivos.html             redirección a monitoreo.html (enlaces antiguos)
 docs/configuracion.html         administración (solo superadmin)
 docs/sw.js                      caché de modelos y visor
 docs/assets/styles.css          tema claro con naranjas (#f97316)
@@ -50,7 +54,7 @@ docs/assets/js/model-manager.js compresión, empaquetado, subida y borrado de mo
 docs/assets/js/gltf-pack.js     empaqueta .gltf + .bin + texturas en un solo .glb
 docs/assets/js/chat.js          chat limpio y espejo
 docs/assets/js/panels.js        paneles de objetivos e ideas
-docs/assets/js/monitor.js       panel a página completa del monitor
+docs/assets/js/monitoreo.js     página de revisión y reporte (superadmin, admin y monitor)
 docs/assets/js/configuracion.js usuarios, fichas, cuentas y modelos
 docs/assets/js/util.js          escapeHtml, el, toast, relativeTime, stripEmoji
 docs/assets/js/config.js        URL y anon key de Supabase; Cloudinary y modelo
@@ -69,6 +73,7 @@ supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
 supabase/migrations/007_menutech_models.sql
 supabase/migrations/008_menutech_diagnose.sql
+supabase/migrations/009_menutech_public_model.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/functions/delete-asset/index.ts
@@ -134,12 +139,12 @@ Funciones clave:
 
 ## Flujo
 
-1. `login.html` autentica por correo/contraseña y redirige a `bienvenida.html`
-   (o a `configuracion.html` si el administrador aún no tiene cuentas). Un
-   `monitor` va siempre a `objetivos.html` y no ve la bienvenida. El botón
-   **Comenzar** de la bienvenida lleva al chat; si el superadmin no tiene cuenta
-   principal, lleva a Configuración.
-2. `index.html` asegura el perfil y carga solo las cuentas visibles por RLS.
+1. `login.html` autentica por correo/contraseña y redirige a `index.html`, la
+   bienvenida. Un `monitor` va siempre a `monitoreo.html` y no ve la bienvenida.
+   El botón **Comenzar** lleva a `chat.html`; si el superadmin no tiene cuenta
+   principal, lleva a Configuración. La raíz `index.html` siempre muestra la
+   bienvenida al entrar a menutech.org, incluso antes de iniciar sesión.
+2. `chat.html` asegura el perfil y carga solo las cuentas visibles por RLS.
 3. Al abrir una cuenta usable, pide la clave a `mt_account_key` con un cargador
    cacheado. El chat abre siempre la cuenta principal del superadmin (etiqueta con
    “principal” o la primera); no consulta el estado de claves de todas las cuentas.
@@ -165,26 +170,27 @@ Funciones clave:
    pregunta en la conversación si se quiere preparar la propuesta de cambios. El
    modo automático añade `system_message_suffix` para push directo a la rama
    principal. El interruptor automático es solo para superadmin y empieza apagado.
-9. `index.html` monta `panels.js`: pestaña vertical **Objetivos** a la izquierda y
-   **Ideas** a la derecha. Se abren y cierran sin salir del chat. No hay
-   contadores, resúmenes ni párrafos explicativos.
-10. El superadmin escribe el objetivo, elige devs con chips y puede añadir un
-    enlace de repositorio opcional. Cada dev ve solo sus objetivos y pulsa
-    **Enviar a revisión**; el superadmin **Aprueba** o **Devuelve**. Al aprobar,
-    el título se tacha. Superadmin y admin cambian de dev con pestañas y ven sus
-    pendientes, enviados y finalizados. El admin solo observa.
+9. `chat.html` monta `panels.js`: pestaña vertical **Objetivos** a la izquierda y
+   **Ideas** a la derecha. Los paneles flotan sobre el chat sin moverlo y solo se
+   abre uno a la vez. No hay contadores, resúmenes ni párrafos explicativos.
+10. El superadmin escribe el objetivo en Configuración, elige devs con chips y
+    puede añadir un enlace de repositorio opcional. Cada dev ve solo sus objetivos
+    en el panel y pulsa **Enviar a revisión**. En `monitoreo.html` el superadmin
+    **Aprueba** o **Devuelve** cada objetivo; al aprobar, el título se tacha.
+    Superadmin y admin cambian de dev con pestañas en el panel y en la revisión.
 11. Cualquier perfil activo excepto `monitor` escribe ideas en el panel derecho.
     Cada idea muestra autor y fecha; el filtro superior permite ver las de una
-    persona. El superadmin puede borrar cualquier idea; el autor, la suya mientras
+    persona. En `monitoreo.html` el superadmin aprueba una idea (crea el objetivo,
+    con repositorio y devs) o la descarta. El autor puede borrar la suya mientras
     siga `nueva`.
 12. Los paneles refrescan cada 20 s y al volver a la pestaña, pero no repintan si
-    los datos no cambiaron. Así no se repiten las animaciones. `objetivos.html`
-    usa el mismo panel en modo monitor: pestañas por dev, fechas y estado de
-    conexión, sin chat ni ideas.
+    los datos no cambiaron. `monitoreo.html` usa el mismo panel en modo estático:
+    pestañas por dev, fechas y estado, sin chat ni ideas para el monitor. Admin y
+    monitor no tienen acciones de aprobación.
 
 ## Bienvenida y modelo 3D
 
-- `bienvenida.html` muestra un `model-viewer` en el centro, un globo de texto
+- `index.html` (la raíz) muestra un `model-viewer` en el centro, un globo de texto
   encima y el botón **Comenzar** debajo. El primer mensaje es siempre
   `Bienvenido al departamento de sistemas.`; los siguientes salen de
   `CONFIG.welcome.messages`. El globo se puede pulsar o activar con Enter/Espacio
@@ -265,14 +271,17 @@ Funciones clave:
   cuenta. `default_repository` es solo el valor inicial opcional.
 - No usar `user_metadata` para autorizar; el rol vive en `mt_profiles`.
 - No dar a `admin` ni a `monitor` acceso a `mt_account_key`.
-- La bienvenida es solo para perfiles activos que no sean `monitor`; el monitor
-  entra directo a `objetivos.html`. El primer mensaje del globo es fijo y siempre
+- La bienvenida es la raíz de menutech.org y aparece en cada entrada, incluso sin
+  sesión. Los perfiles activos ven su nombre y el botón **Comenzar**; el monitor
+  entra directo a `monitoreo.html`. El primer mensaje del globo es fijo y siempre
   va primero; no añadir emojis.
 - El modelo se muestra con `model-viewer` local y el decodificador meshopt local.
   No cargar el visor desde una CDN ni mostrar marcas de almacenamiento en la
   interfaz. El campo de Configuración se llama **Modelo de bienvenida**.
 - Solo el superadmin sube, activa o quita modelos. `mt_models` tiene RLS: los
-  perfiles activos solo leen el modelo activo; las escrituras son del superadmin.
+  perfiles activos y el visitante anónimo solo leen el modelo activo; las
+  escrituras son del superadmin. La política pública existe para que la
+  bienvenida muestre el modelo antes de iniciar sesión.
 - Las subidas nunca guardan el archivo original sin tocar: o se empaqueta en un
   GLB autocontenido, o se generan tres GLB comprimidos (alta, media y baja) con
   geometría meshopt y texturas de 2048, 1024 y 512 px. La única excepción son los
@@ -288,15 +297,15 @@ Funciones clave:
 - `sw.js` solo cachea el visor, el decodificador y los modelos. No cachear HTML,
   respuestas de Auth ni datos de objetivos.
 - `monitor` no entra al chat ni ve cuentas, claves o ideas. Si se abre
-  `index.html`, el chat lo redirige a `objetivos.html`.
-- Solo el superadmin crea objetivos, los asigna y aprueba o devuelve. Un dev solo
-  puede cambiar el estado de su propia asignación entre `pendiente` y
-  `en_revision`; nunca puede aprobarse.
-- Admin y monitor ven los objetivos, pero no escriben en ellos. `monitor` ve las
-  fechas por dev y si está conectado, sin chat ni ideas.
+  `chat.html`, el chat lo redirige a `monitoreo.html`.
+- Solo el superadmin crea objetivos en Configuración, los asigna y aprueba o
+  devuelve en `monitoreo.html`. Un dev solo puede cambiar el estado de su propia
+  asignación entre `pendiente` y `en_revision`; nunca puede aprobarse.
+- Admin y monitor ven los objetivos y sus fechas en `monitoreo.html`, pero no
+  escriben ni aprueban. No se muestra el estado de conexión de cada persona.
 - Las ideas las puede proponer cualquier perfil activo excepto `monitor`. El
   superadmin puede borrarlas; el autor puede borrar la suya mientras siga `nueva`.
-- La interfaz es visual y limpia: paneles laterales, pestañas de devs, tarjetas,
+- La interfaz es visual y limpia: paneles flotantes, pestañas de devs, tarjetas,
   avatares, tachado y animaciones. No añadir contadores, resúmenes ni párrafos
   explicativos. Las etiquetas cortas (`Pendiente`, `En revisión`, `Completado`)
   sí son válidas.
@@ -361,10 +370,11 @@ servidor local que simula Supabase y OpenHands:
   cambio de rol, editar, desconectar/reconectar y eliminar), usuario normal (solo
   su cuenta, selector de repositorio, sin Configuración), admin (espejo, sin
   composer), login, móvil.
-- Paneles: superadmin crea con chips y enlace de repositorio, aprueba y la
-  tarjeta se tacha; dev ve solo sus objetivos y envía a revisión; admin ve las
-  pestañas de devs sin acciones; monitor ve el panel completo con fechas y estado
-  de conexión, sin chat ni ideas; ideas con autor y filtro; móvil sin
+- Paneles: los paneles flotan y no mueven el chat; Configuración crea objetivos
+  con chips y enlace de repositorio; dev ve solo sus objetivos y envía a revisión;
+  `monitoreo.html` permite al superadmin aprobar objetivos e ideas, y muestra a
+  admin y monitor las pestañas de devs sin acciones ni estado de conexión.
+  Monitor no ve chat ni ideas; ideas con autor y filtro; móvil sin
   desbordamiento horizontal. Configuración muestra solo la tarjeta principal
   cuando no hay devs y una tarjeta por persona cuando existen, dos por fila de
   465 px; la de `admin`/`monitor` no pinta cuenta. Con la inserción de cuentas
@@ -380,9 +390,10 @@ servidor local que simula Supabase y OpenHands:
   existen `#account-key`, `#account-slug` ni `#account-repo`; que sí existen
   `#user-role`, el selector de rol en cada fila de usuario y `#repo-select` en el
   chat; y que no hay desbordamiento horizontal en móvil.
-- Bienvenida: modelo visible desde `CONFIG.welcome` o desde `mt_models`, primer
-  mensaje fijo, segundo mensaje, sin marcas ni emojis, monitor redirigido,
-  superadmin sin cuenta a Configuración, dev/admin al chat, login por rol,
+- Bienvenida: la raíz sirve la bienvenida incluso sin sesión y pide el modelo
+  activo de `mt_models` antes de autenticarse, primer mensaje fijo, segundo
+  mensaje, sin marcas ni emojis, monitor redirigido a `monitoreo.html`, superadmin
+  sin cuenta a Configuración, dev/admin a `chat.html`, login por rol,
   service worker registrado, sin desbordamiento en móvil y selección de calidad
   (alta/media/baja y móvil). El modelo se sube con `.gltf` + `.bin` + texturas y
   con `.glb`; se comprueban tres versiones de tamaño decreciente, guardado activo,
@@ -406,16 +417,18 @@ cd /tmp/menutech-ui
 node test.mjs
 ```
 
-Comprueba paneles, permisos por rol, creación con enlace de repositorio, marcado a
-revisión, ideas con filtro, ficha automática al crear un dev, Configuración
-privada, el cajón móvil, la bienvenida 3D, la compresión y la caché.
+Comprueba bienvenida anónima con modelo activo, chat con paneles flotantes,
+creación de objetivos en Configuración, aprobación de objetivos e ideas en
+`monitoreo.html`, permisos de superadmin/admin/monitor, redirección del monitor,
+móvil sin desbordamiento y las rutas nuevas.
 
 ## Puesta en marcha
 
 1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql`,
    `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql`,
    `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql`,
-   `007_menutech_models.sql` y `008_menutech_diagnose.sql`.
+   `007_menutech_models.sql`, `008_menutech_diagnose.sql` y
+   `009_menutech_public_model.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
@@ -435,9 +448,9 @@ privada, el cajón móvil, la bienvenida 3D, la compresión y la caché.
 7. En Configuración, sección **Modelo de bienvenida**, arrastrar el `.gltf` con su
    `.bin` y sus texturas `.png`, o un `.glb`. Al terminar, activar el modelo. La
    bienvenida lo usará en la siguiente visita.
-8. Abrir el panel **Objetivos** en el chat, escribir el primer objetivo, elegir
-   devs y, si hace falta, pegar el enlace del repositorio. El panel **Ideas** queda
-   a la derecha para el resto del equipo. El `monitor` solo verá el panel de
-   objetivos.
+8. En Configuración, sección **Objetivos**, escribir el primer objetivo, elegir
+   devs y, si hace falta, pegar el enlace del repositorio. En `monitoreo.html` el
+   superadmin aprueba o devuelve objetivos e ideas. El panel **Ideas** queda a la
+   derecha del chat para el resto del equipo. Admin y monitor solo ven la revisión.
 
 Detalle completo en `supabase/README.md`.

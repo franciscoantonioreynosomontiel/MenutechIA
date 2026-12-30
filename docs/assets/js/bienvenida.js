@@ -33,7 +33,7 @@ const nodes = {
 };
 
 const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
-let destination = 'index.html';
+let destination = 'login.html';
 
 // ---------------------------------------------------------------------------
 // Globos de texto
@@ -307,13 +307,13 @@ function registerModelCache() {
 // Arranque
 // ---------------------------------------------------------------------------
 async function destinationFor(profile) {
-  if (isMonitor(profile)) return 'objetivos.html';
-  if (!isSuperadmin(profile)) return 'index.html';
+  if (isMonitor(profile)) return 'monitoreo.html';
+  if (!isSuperadmin(profile)) return 'chat.html';
   try {
     const accounts = await loadAccounts();
-    return accounts.some((account) => account.owner_id === profile.id) ? 'index.html' : 'configuracion.html';
+    return accounts.some((account) => account.owner_id === profile.id) ? 'chat.html' : 'configuracion.html';
   } catch {
-    return 'index.html';
+    return 'chat.html';
   }
 }
 
@@ -345,27 +345,30 @@ async function boot() {
     showFatal(error);
     return;
   }
-  if (!ctx) {
-    location.replace('login.html');
-    return;
-  }
-  if (isMonitor(ctx.profile)) {
-    location.replace('objetivos.html');
+
+  if (ctx && isMonitor(ctx.profile)) {
+    location.replace('monitoreo.html');
     return;
   }
 
-  nodes.user.textContent = ctx.profile.display_name || ctx.profile.email || '';
-  nodes.logout.addEventListener('click', async () => {
-    try {
-      await signOut();
-    } finally {
-      location.replace('login.html');
-    }
-  });
+  if (ctx) {
+    nodes.user.textContent = ctx.profile.display_name || ctx.profile.email || '';
+    nodes.logout.classList.remove('hidden');
+    nodes.logout.addEventListener('click', async () => {
+      try {
+        await signOut();
+      } finally {
+        location.replace('login.html');
+      }
+    });
+    destination = await destinationFor(ctx.profile);
+  } else {
+    nodes.user.textContent = '';
+    nodes.logout.classList.add('hidden');
+    destination = 'login.html';
+  }
 
-  destination = await destinationFor(ctx.profile);
   nodes.start.disabled = false;
-
   nodes.start.addEventListener('click', () => {
     nodes.start.disabled = true;
     location.assign(destination);

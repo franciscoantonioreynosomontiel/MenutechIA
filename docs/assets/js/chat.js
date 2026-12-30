@@ -62,6 +62,7 @@ const nodes = {
   repoSelect: document.getElementById('repo-select'),
   accountPill: document.getElementById('account-pill'),
   userEmail: document.getElementById('user-email'),
+  reviewLink: document.getElementById('review-link'),
   configLink: document.getElementById('config-link'),
   logout: document.getElementById('logout'),
   newConversation: document.getElementById('new-conversation'),
@@ -197,6 +198,7 @@ async function loadRepositories(epoch) {
 
 function renderUserChip() {
   nodes.userEmail.textContent = state.ctx?.profile?.email ?? '';
+  nodes.reviewLink?.classList.toggle('hidden', !(isSuperadmin(state.ctx?.profile) || isAdmin(state.ctx?.profile)));
   nodes.configLink.classList.toggle('hidden', !isSuperadmin(state.ctx?.profile));
 }
 
@@ -858,7 +860,7 @@ async function boot() {
       return;
     }
     if (isMonitor(state.ctx.profile)) {
-      location.replace('objetivos.html');
+      location.replace('monitoreo.html');
       return;
     }
     state.accounts = await loadAccounts();

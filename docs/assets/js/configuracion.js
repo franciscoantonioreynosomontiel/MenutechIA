@@ -5,6 +5,7 @@ import {
   confirmAction,
   createKeyLoader,
   dbCreateAccount,
+  dbCreateObjective,
   dbCreateUser,
   dbDeleteAccount,
   dbDeleteUser,
@@ -21,11 +22,14 @@ import {
   getAuthContext,
   isSuperadmin,
   loadAccounts,
+  loadObjectiveAssignees,
+  loadObjectives,
   loadProfiles,
   signOut,
   toast,
 } from './core.js';
 import { mountModelManager } from './model-manager.js';
+import { formatDate } from './util.js';
 
 const nodes = {
   navEmail: document.getElementById('nav-email'),
@@ -39,12 +43,22 @@ const nodes = {
   userError: document.getElementById('user-error'),
   userGrid: document.getElementById('user-grid'),
   usersRefresh: document.getElementById('users-refresh'),
+  objectiveForm: document.getElementById('objective-form'),
+  objectiveTitle: document.getElementById('objective-title'),
+  objectiveRepo: document.getElementById('objective-repo'),
+  objectiveAssignees: document.getElementById('objective-assignees'),
+  objectiveSubmit: document.getElementById('objective-submit'),
+  objectiveError: document.getElementById('objective-error'),
+  objectiveList: document.getElementById('objective-list'),
   modelRefresh: document.getElementById('model-refresh'),
 };
 
 let ctx = null;
 let profiles = [];
 let accounts = [];
+let objectives = [];
+let objectiveAssignees = [];
+const objectiveDevs = new Set();
 let secrets = new Map();
 let keyStatus = new Map();
 const reposByAccount = new Map();
@@ -494,6 +508,137 @@ function renderCards() {
   for (const profile of list) nodes.userGrid.append(userCard(profile));
 }
 
+const OBJECTIVE_STATUS = {
+  pendiente: 'Pendiente',
+  en_revision: 'En revisión',
+  completado: 'Completado',
+};
+
+function objectiveDevProfiles() {
+  return profiles
+    .filter((profile) => profile.role === 'dev' && profile.is_active !== false)
+    .sort((a, b) => profileName(a).localeCompare(profileName(b), 'es'));
+}
+
+function renderObjectiveAssignees() {
+  if (!nodes.objectiveAssignees) return;
+  const devs = objectiveDevProfiles();
+  const ids = new Set(devs.map((profile) => profile.id));
+  for (const id of [...objectiveDevs]) {
+    if (!ids.has(id)) objectiveDevs.delete(id);
+  }
+  if (!devs.length) {
+    nodes.objectiveAssignees.innerHTML = '<p class="hint">Crea un dev para asignar objetivos.</p>';
+    return;
+  }
+  nodes.objectiveAssignees.innerHTML = devs
+    .map((profile) => {
+      const selected = objectiveDevs.has(profile.id);
+      return `
+        <button class="assignee-chip ${selected ? 'is-selected' : ''}" type="button"
+          data-objective-chip="${escapeHtml(profile.id)}" aria-pressed="${selected}">
+          ${avatarOf(profile)}
+          <span>${escapeHtml(profileName(profile).split(/\s+/)[0])}</span>
+          <span class="chip-check">✓</span>
+        </button>`;
+    })
+    .join('');
+}
+
+function repoHref(url) {
+  const value = String(url ?? '').trim();
+  if (/^https?:\/\//i.test(value)) return value;
+  return `https://${value}`;
+}
+
+function repoLabel(url) {
+  const clean = String(url ?? '').replace(/\/+$/, '').replace(/\.git$/i, '');
+  return clean.split('/').filter(Boolean).pop() || 'Repositorio';
+}
+
+function renderObjectiveList() {
+  if (!nodes.objectiveList) return;
+  if (!objectives.length) {
+    nodes.objectiveList.innerHTML = '<p class="hint">Todavía no hay objetivos.</p>';
+    return;
+  }
+  nodes.objectiveList.innerHTML = objectives
+    .map((objective) => {
+      const rows = objectiveAssignees.filter((row) => row.objective_id === objective.id);
+      const people = rows
+        .map((row) => {
+          const profile = profiles.find((item) => item.id === row.profile_id);
+          const name = profile ? profileName(profile) : 'Equipo';
+          return `<span class="admin-obj-person">${escapeHtml(name)} · ${escapeHtml(OBJECTIVE_STATUS[row.status] ?? '')}</span>`;
+        })
+        .join('');
+      const status = OBJECTIVE_STATUS[objective.status] ?? '';
+      const tone = objective.status === 'completado' ? 'is-ok' : objective.status === 'en_revision' ? 'is-warn' : '';
+      const repo = objective.repository_url
+        ? `<a class="admin-obj-repo" href="${escapeHtml(repoHref(objective.repository_url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(repoLabel(objective.repository_url))}</a>`
+        : '';
+      return `
+        <article class="admin-obj">
+          <div class="admin-obj-head">
+            <p class="admin-obj-title">${escapeHtml(objective.title)}</p>
+            <span class="pill ${tone}">${escapeHtml(status)}</span>
+          </div>
+          <div class="admin-obj-meta">
+            <span>${escapeHtml(formatDate(objective.created_at, { withTime: false }))}</span>
+            ${people}
+            ${repo}
+          </div>
+        </article>`;
+    })
+    .join('');
+}
+
+async function loadObjectiveData() {
+  const [nextObjectives, nextAssignees] = await Promise.all([
+    loadObjectives().catch(() => []),
+    loadObjectiveAssignees().catch(() => []),
+  ]);
+  objectives = nextObjectives;
+  objectiveAssignees = nextAssignees;
+  renderObjectiveAssignees();
+  renderObjectiveList();
+}
+
+async function handleCreateObjective(event) {
+  event.preventDefault();
+  if (!nodes.objectiveForm) return;
+  setError(nodes.objectiveError);
+  const title = nodes.objectiveTitle.value.trim();
+  const repo = nodes.objectiveRepo.value.trim();
+  if (!title) {
+    setError(nodes.objectiveError, 'Escribe el objetivo.');
+    nodes.objectiveTitle.focus();
+    return;
+  }
+  if (!objectiveDevs.size) {
+    setError(nodes.objectiveError, 'Elige al menos una persona.');
+    return;
+  }
+  nodes.objectiveSubmit.disabled = true;
+  try {
+    await dbCreateObjective({
+      title,
+      assignees: [...objectiveDevs],
+      repositoryUrl: repo || null,
+    });
+    nodes.objectiveTitle.value = '';
+    nodes.objectiveRepo.value = '';
+    objectiveDevs.clear();
+    await loadObjectiveData();
+    toast('Objetivo creado.', { type: 'success' });
+  } catch (error) {
+    const message = await reportWriteError(error, 'No se pudo crear el objetivo.');
+    if (message) setError(nodes.objectiveError, message);
+  } finally {
+    nodes.objectiveSubmit.disabled = false;
+  }
+}
+
 async function refresh({ createMissing = false } = {}) {
   const [nextProfiles, nextAccounts] = await Promise.all([loadProfiles(), loadAccounts()]);
   profiles = nextProfiles;
@@ -517,6 +662,7 @@ async function refresh({ createMissing = false } = {}) {
   keyStatus = new Map(entries);
   renderNav();
   renderCards();
+  await loadObjectiveData();
 }
 
 async function handleCreateUser(event) {
@@ -897,6 +1043,16 @@ function handleKeyEnter(event) {
 
 function bind() {
   nodes.userForm.addEventListener('submit', handleCreateUser);
+  nodes.objectiveForm?.addEventListener('submit', handleCreateObjective);
+  nodes.objectiveAssignees?.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-objective-chip]');
+    if (!chip) return;
+    const id = chip.dataset.objectiveChip;
+    if (objectiveDevs.has(id)) objectiveDevs.delete(id);
+    else objectiveDevs.add(id);
+    chip.classList.toggle('is-selected', objectiveDevs.has(id));
+    chip.setAttribute('aria-pressed', String(objectiveDevs.has(id)));
+  });
   nodes.userGrid.addEventListener('click', handleUserAction);
   nodes.userGrid.addEventListener('click', handleAccountAction);
   nodes.userGrid.addEventListener('change', handleUserChange);
@@ -941,7 +1097,7 @@ async function boot() {
             <div class="auth-brand">MenutechIA</div>
             <h1>Esta página es privada</h1>
             <p class="muted">Solo la persona que administra la cuenta puede entrar aquí.</p>
-            <a class="btn btn-primary" href="index.html">Volver al chat</a>
+            <a class="btn btn-primary" href="chat.html">Volver al chat</a>
           </div>
         </div>`;
       return;

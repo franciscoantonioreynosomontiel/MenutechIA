@@ -3,6 +3,7 @@ import {
   dbCreateObjective,
   dbDeleteIdea,
   dbDeleteObjective,
+  dbDiscardIdea,
   dbSetAssigneeStatus,
   el,
   escapeHtml,
@@ -69,7 +70,6 @@ const state = {
   ideas: [],
   devTab: null,
   ideaAuthor: 'all',
-  selected: new Set(),
   busy: false,
   refreshing: false,
   signature: '',
@@ -94,10 +94,6 @@ function me() {
 
 function isDev() {
   return roleOf(state.ctx?.profile) === 'dev';
-}
-
-function canCreate() {
-  return isSuperadmin(state.ctx?.profile);
 }
 
 function canViewTeam() {
@@ -245,7 +241,7 @@ function shell(kind) {
           </button>
         </header>
         <div class="panel-scroll">
-          <div data-slot="compose"></div>
+          ${objectives ? '' : '<div data-slot="compose"></div>'}
           <div data-slot="tabs"></div>
           <div data-slot="list"></div>
         </div>
@@ -263,7 +259,17 @@ function updateScrim() {
 }
 
 function setOpen(kind, open) {
-  if (state.mode === 'monitor') return;
+  if (state.mode !== 'chat') return;
+  if (open) {
+    const other = kind === 'objectives' ? 'ideas' : 'objectives';
+    if (state.open[other]) {
+      state.open[other] = false;
+      const otherRoot = other === 'objectives' ? state.rootObjectives : state.rootIdeas;
+      otherRoot?.querySelector('.sidepanel')?.classList.remove('is-open');
+      otherRoot?.classList.remove('is-open');
+      otherRoot?.querySelector('.panel-tab')?.setAttribute('aria-expanded', 'false');
+    }
+  }
   state.open[kind] = open;
   const root = kind === 'objectives' ? state.rootObjectives : state.rootIdeas;
   if (!root) return;
@@ -279,46 +285,23 @@ function setOpen(kind, open) {
 /* Objetivos                                                           */
 /* ------------------------------------------------------------------ */
 
-function composerHtml() {
+function assigneePickerHtml() {
   const devs = devProfiles();
-  if (!devs.length) return '';
-  const chips = devs
+  if (!devs.length) return '<span class="assignee-empty">Sin devs activos.</span>';
+  return devs
     .map(
       (profile) => `
-        <button class="assignee-chip ${state.selected.has(profile.id) ? 'is-selected' : ''}" type="button"
-          data-chip="${escapeHtml(profile.id)}" aria-pressed="${state.selected.has(profile.id)}">
+        <button class="assignee-chip" type="button" data-chip="${escapeHtml(profile.id)}" aria-pressed="false">
           ${avatarHtml(profile.id)}
           <span>${escapeHtml(firstName(profileName(profile.id)))}</span>
           <span class="chip-check">${icon('check')}</span>
         </button>`,
     )
     .join('');
-  return `
-    <form class="obj-compose" data-form="objective">
-      <label class="sr-only" for="obj-new-title">Nuevo objetivo</label>
-      <input id="obj-new-title" data-input="objective-title" maxlength="200" placeholder="Nuevo objetivo" autocomplete="off" />
-      <label class="sr-only" for="obj-new-repo">Enlace del repositorio</label>
-      <div class="obj-compose-repo">
-        ${icon('link')}
-        <input id="obj-new-repo" data-input="objective-repo" maxlength="500" placeholder="Enlace del repositorio (opcional)" autocomplete="off" />
-      </div>
-      <div class="assignee-picker" role="group" aria-label="Asignar a">${chips}</div>
-      <button class="obj-compose-send" type="submit" aria-label="Crear objetivo">${icon('plus')}</button>
-    </form>`;
 }
 
-function captureObjectiveDraft(root) {
-  return {
-    title: root?.querySelector('[data-input="objective-title"]')?.value ?? '',
-    repo: root?.querySelector('[data-input="objective-repo"]')?.value ?? '',
-  };
-}
-
-function restoreObjectiveDraft(root, draft) {
-  const title = root?.querySelector('[data-input="objective-title"]');
-  const repo = root?.querySelector('[data-input="objective-repo"]');
-  if (title) title.value = draft?.title ?? '';
-  if (repo) repo.value = draft?.repo ?? '';
+function selectedAssignees(card) {
+  return [...(card?.querySelectorAll('.assignee-chip.is-selected') ?? [])].map((chip) => chip.dataset.chip);
 }
 
 function devTabsHtml() {
@@ -332,7 +315,6 @@ function devTabsHtml() {
           aria-pressed="${active}">
           ${avatarHtml(profile.id, 'mini')}
           <span class="dev-tab-name">${escapeHtml(firstName(profileName(profile.id)))}</span>
-          <span class="dev-dot ${profile.is_active === false ? 'is-off' : 'is-on'}"></span>
         </button>`;
     })
     .join('');
@@ -341,16 +323,11 @@ function devTabsHtml() {
 
 function devFocusHtml(profileId) {
   if (!profileId) return '';
-  const profile = profileById(profileId);
-  const active = profile?.is_active !== false;
   return `
     <div class="dev-focus">
       ${avatarHtml(profileId)}
       <div class="dev-focus-main">
         <span class="dev-focus-name">${escapeHtml(profileName(profileId))}</span>
-        <span class="dev-focus-state ${active ? 'is-on' : 'is-off'}">
-          <span class="dev-dot ${active ? 'is-on' : 'is-off'}"></span>${active ? 'Conectado' : 'Desconectado'}
-        </span>
       </div>
     </div>`;
 }
@@ -358,18 +335,18 @@ function devFocusHtml(profileId) {
 function objectiveActions(entry, profileId) {
   const { objective, row } = entry;
   const id = escapeHtml(objective.id);
-  if (canCreate()) {
+  if (state.mode === 'review' && isSuperadmin(state.ctx?.profile)) {
     const buttons = [];
     if (row.status !== 'completado') {
-      buttons.push(`<button class="obj-act is-ok" type="button" data-act="approve" data-objective="${id}" data-profile="${escapeHtml(profileId)}" title="Aprobar">${icon('check')}</button>`);
+      buttons.push(`<button class="obj-cta is-ok" type="button" data-act="approve" data-objective="${id}" data-profile="${escapeHtml(profileId)}">${icon('check')}Aprobar</button>`);
     }
     if (row.status === 'en_revision') {
-      buttons.push(`<button class="obj-act" type="button" data-act="return" data-objective="${id}" data-profile="${escapeHtml(profileId)}" title="Devolver">${icon('undo')}</button>`);
+      buttons.push(`<button class="obj-cta is-ghost" type="button" data-act="return" data-objective="${id}" data-profile="${escapeHtml(profileId)}">${icon('undo')}Devolver</button>`);
     }
-    buttons.push(`<button class="obj-act is-danger" type="button" data-act="delete" data-objective="${id}" title="Eliminar">${icon('trash')}</button>`);
+    buttons.push(`<button class="obj-act is-danger" type="button" data-act="delete" data-objective="${id}" aria-label="Eliminar objetivo" title="Eliminar">${icon('trash')}</button>`);
     return `<div class="obj-actions">${buttons.join('')}</div>`;
   }
-  if (isDev()) {
+  if (state.mode === 'chat' && isDev()) {
     if (row.status === 'pendiente') {
       return `<div class="obj-actions"><button class="obj-cta" type="button" data-act="submit" data-objective="${id}">${icon('send')}Enviar a revisión</button></div>`;
     }
@@ -381,7 +358,7 @@ function objectiveActions(entry, profileId) {
 }
 
 function stamp(value) {
-  return state.mode === 'monitor' ? formatDate(value) : relativeTime(value);
+  return state.mode === 'chat' ? relativeTime(value) : formatDate(value);
 }
 
 function objectiveCard(entry, profileId) {
@@ -441,17 +418,10 @@ function renderObjectives() {
   const compose = slot(root, 'compose');
   const tabs = slot(root, 'tabs');
   const list = slot(root, 'list');
-  if (!compose || !tabs || !list) return;
-
-  const devIds = new Set(devProfiles().map((profile) => profile.id));
-  for (const id of [...state.selected]) {
-    if (!devIds.has(id)) state.selected.delete(id);
-  }
-  const draft = captureObjectiveDraft(root);
-  compose.innerHTML = canCreate() ? composerHtml() : '';
+  if (!tabs || !list) return;
+  if (compose) compose.innerHTML = '';
   tabs.innerHTML = canViewTeam() ? devTabsHtml() : '';
   list.innerHTML = objectiveListHtml();
-  restoreObjectiveDraft(root, draft);
 }
 
 /* ------------------------------------------------------------------ */
@@ -459,7 +429,7 @@ function renderObjectives() {
 /* ------------------------------------------------------------------ */
 
 function ideaComposerHtml() {
-  if (!canWriteIdeas()) return '';
+  if (state.mode !== 'chat' || !canWriteIdeas()) return '';
   return `
     <form class="idea-compose" data-form="idea">
       <label class="sr-only" for="idea-new-body">Nueva idea</label>
@@ -489,19 +459,40 @@ function ideaFilterHtml() {
   return `<div class="idea-filter">${icon('bulb')}<select data-input="idea-author" aria-label="Filtrar por autor">${options}</select></div>`;
 }
 
+function ideaReviewHtml(idea) {
+  return `
+    <div class="idea-review">
+      <label class="sr-only" for="idea-title-${escapeHtml(idea.id)}">Título del objetivo</label>
+      <input id="idea-title-${escapeHtml(idea.id)}" data-input="idea-title" maxlength="200"
+        value="${escapeHtml(String(idea.body).slice(0, 200))}" autocomplete="off" />
+      <div class="obj-compose-repo">
+        ${icon('link')}
+        <input data-input="idea-repo" maxlength="500" placeholder="Enlace del repositorio (opcional)" autocomplete="off" />
+      </div>
+      <div class="assignee-picker" role="group" aria-label="Asignar a">${assigneePickerHtml()}</div>
+      <div class="idea-review-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-act="approve-idea" data-idea="${escapeHtml(idea.id)}">Aprobar</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-act="discard-idea" data-idea="${escapeHtml(idea.id)}">Descartar</button>
+        <button class="icon-btn danger" type="button" data-act="delete-idea" data-idea="${escapeHtml(idea.id)}" aria-label="Eliminar idea">${icon('trash')}</button>
+      </div>
+    </div>`;
+}
+
 function ideaCard(idea) {
   const own = idea.author_id === me();
-  const canDelete = isSuperadmin(state.ctx?.profile) || (own && idea.status === 'nueva');
+  const review = state.mode === 'review' && isSuperadmin(state.ctx?.profile);
+  const canDelete = review || isSuperadmin(state.ctx?.profile) || (own && idea.status === 'nueva');
   const status = idea.status === 'objetivo'
     ? '<span class="idea-state is-goal">Objetivo</span>'
     : idea.status === 'descartada'
       ? '<span class="idea-state">Descartada</span>'
       : '';
-  const remove = canDelete
+  const remove = canDelete && !(review && idea.status === 'nueva')
     ? `<button class="icon-btn danger" type="button" data-act="delete-idea" data-idea="${escapeHtml(idea.id)}" aria-label="Eliminar idea">${icon('trash')}</button>`
     : '';
+  const controls = review && idea.status === 'nueva' ? ideaReviewHtml(idea) : '';
   return `
-    <article class="idea-item ${idea.status === 'objetivo' ? 'is-goal' : ''}">
+    <article class="idea-item ${idea.status === 'objetivo' ? 'is-goal' : ''}" data-idea="${escapeHtml(idea.id)}">
       <p class="idea-text">${escapeHtml(idea.body)}</p>
       <footer class="idea-foot">
         <span class="idea-author">${avatarHtml(idea.author_id, 'mini')}<span>${escapeHtml(profileName(idea.author_id))}</span></span>
@@ -509,6 +500,7 @@ function ideaCard(idea) {
         <span class="idea-time">${escapeHtml(relativeTime(idea.created_at))}</span>
         ${remove}
       </footer>
+      ${controls}
     </article>`;
 }
 
@@ -526,10 +518,10 @@ function renderIdeas() {
   const compose = slot(root, 'compose');
   const tabs = slot(root, 'tabs');
   const list = slot(root, 'list');
-  if (!compose || !tabs || !list) return;
+  if (!tabs || !list) return;
   const body = root.querySelector('[data-input="idea-body"]');
   const draft = body?.value ?? '';
-  compose.innerHTML = ideaComposerHtml();
+  if (compose) compose.innerHTML = ideaComposerHtml();
   tabs.innerHTML = ideaFilterHtml();
   list.innerHTML = ideaListHtml();
   const nextBody = root.querySelector('[data-input="idea-body"]');
@@ -541,12 +533,11 @@ function renderIdeas() {
 /* ------------------------------------------------------------------ */
 
 async function fetchData() {
-  const monitor = isMonitor(state.ctx.profile);
   const [objectives, assignees, profiles, ideas] = await Promise.all([
     loadObjectives(),
     loadObjectiveAssignees(),
     loadProfiles(),
-    monitor ? Promise.resolve([]) : loadIdeas(),
+    state.rootIdeas ? loadIdeas() : Promise.resolve([]),
   ]);
   state.objectives = objectives;
   state.assignees = assignees;
@@ -622,36 +613,39 @@ async function removeIdea(id) {
   }
 }
 
-async function createObjective(form) {
-  if (!canCreate() || state.busy) return;
-  const title = form.querySelector('[data-input="objective-title"]')?.value.trim() ?? '';
-  const repo = form.querySelector('[data-input="objective-repo"]')?.value.trim() ?? '';
+async function approveIdea(card, id) {
+  if (!card || state.busy) return;
+  const title = card.querySelector('[data-input="idea-title"]')?.value.trim() ?? '';
+  const repo = card.querySelector('[data-input="idea-repo"]')?.value.trim() ?? '';
+  const assignees = selectedAssignees(card);
   if (!title) {
-    form.querySelector('[data-input="objective-title"]')?.focus();
+    card.querySelector('[data-input="idea-title"]')?.focus();
     return;
   }
-  if (!state.selected.size) {
+  if (!assignees.length) {
     toast('Elige al menos una persona.', { type: 'info' });
     return;
   }
-  const button = form.querySelector('.obj-compose-send');
-  button.disabled = true;
   setBusy(true);
   try {
-    await dbCreateObjective({
-      title,
-      assignees: [...state.selected],
-      repositoryUrl: repo || null,
-    });
-    state.selected.clear();
-    for (const input of form.querySelectorAll('[data-input="objective-title"], [data-input="objective-repo"]')) {
-      input.value = '';
-    }
+    await dbCreateObjective({ title, assignees, repositoryUrl: repo || null, ideaId: id });
     await refresh({ silent: true });
   } catch (error) {
-    toast(friendlyError(error, 'No se pudo crear el objetivo.'), { type: 'error' });
+    toast(friendlyError(error, 'No se pudo aprobar la idea.'), { type: 'error' });
   } finally {
-    button.disabled = false;
+    setBusy(false);
+  }
+}
+
+async function discardIdea(id) {
+  if (state.busy) return;
+  setBusy(true);
+  try {
+    await dbDiscardIdea(id);
+    await refresh({ silent: true });
+  } catch (error) {
+    toast(friendlyError(error, 'No se pudo descartar la idea.'), { type: 'error' });
+  } finally {
     setBusy(false);
   }
 }
@@ -691,15 +685,6 @@ function bindObjectives(root) {
       setOpen('objectives', false);
       return;
     }
-    const chip = event.target.closest('[data-chip]');
-    if (chip) {
-      const id = chip.dataset.chip;
-      if (state.selected.has(id)) state.selected.delete(id);
-      else state.selected.add(id);
-      chip.classList.toggle('is-selected', state.selected.has(id));
-      chip.setAttribute('aria-pressed', String(state.selected.has(id)));
-      return;
-    }
     const tab = event.target.closest('[data-dev]');
     if (tab) {
       state.devTab = tab.dataset.dev;
@@ -716,13 +701,6 @@ function bindObjectives(root) {
     if (button.dataset.act === 'return') changeStatus(objectiveId, profileId, 'pendiente', card);
     if (button.dataset.act === 'delete') removeObjective(objectiveId);
   });
-
-  root.addEventListener('submit', (event) => {
-    const form = event.target.closest('[data-form="objective"]');
-    if (!form) return;
-    event.preventDefault();
-    createObjective(form);
-  });
 }
 
 function bindIdeas(root) {
@@ -737,8 +715,18 @@ function bindIdeas(root) {
       setOpen('ideas', false);
       return;
     }
-    const button = event.target.closest('[data-act="delete-idea"]');
-    if (button) removeIdea(button.dataset.idea);
+    const chip = event.target.closest('[data-chip]');
+    if (chip) {
+      const selected = chip.classList.toggle('is-selected');
+      chip.setAttribute('aria-pressed', String(selected));
+      return;
+    }
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const card = button.closest('.idea-item');
+    if (button.dataset.act === 'delete-idea') removeIdea(button.dataset.idea);
+    if (button.dataset.act === 'discard-idea') discardIdea(button.dataset.idea);
+    if (button.dataset.act === 'approve-idea') approveIdea(card, button.dataset.idea);
   });
 
   root.addEventListener('submit', (event) => {
@@ -763,6 +751,13 @@ function startPolling() {
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    if (state.open.objectives) setOpen('objectives', false);
+    if (state.open.ideas) setOpen('ideas', false);
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (state.mode !== 'chat') return;
+    if (!state.open.objectives && !state.open.ideas) return;
+    if (event.target.closest('.sidepanel')) return;
     if (state.open.objectives) setOpen('objectives', false);
     if (state.open.ideas) setOpen('ideas', false);
   });
@@ -791,19 +786,23 @@ export async function mountPanels({
   if (state.rootObjectives) {
     state.rootObjectives.innerHTML = shell('objectives');
     bindObjectives(state.rootObjectives);
-    state.rootObjectives.querySelector('.sidepanel')?.classList.toggle('is-monitor', mode === 'monitor');
+    state.rootObjectives.querySelector('.sidepanel')?.classList.toggle('is-monitor', mode !== 'chat');
   }
   if (state.rootIdeas) {
     state.rootIdeas.innerHTML = shell('ideas');
     bindIdeas(state.rootIdeas);
   }
 
-  if (mode === 'monitor') {
-    state.open.objectives = true;
-    state.rootObjectives?.querySelector('.sidepanel')?.classList.add('is-open');
-    state.rootObjectives?.classList.add('is-open');
-    state.rootObjectives?.querySelector('.panel-tab')?.classList.add('hidden');
-    state.rootObjectives?.querySelector('.panel-close')?.classList.add('hidden');
+  if (mode !== 'chat') {
+    for (const kind of ['objectives', 'ideas']) {
+      const root = kind === 'objectives' ? state.rootObjectives : state.rootIdeas;
+      if (!root) continue;
+      state.open[kind] = true;
+      root.querySelector('.sidepanel')?.classList.add('is-open', 'is-monitor');
+      root.classList.add('is-open');
+      root.querySelector('.panel-tab')?.classList.add('hidden');
+      root.querySelector('.panel-close')?.classList.add('hidden');
+    }
   } else {
     setOpen('objectives', false);
     setOpen('ideas', false);
