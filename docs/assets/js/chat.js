@@ -212,7 +212,7 @@ function renderRepoSelector() {
 }
 
 async function loadGitProviders(client, account, { force = false } = {}) {
-  if (!client || !account) return [];
+  if (!client || !account || typeof client.gitProviders !== 'function') return [];
   if (!force && state.providersByAccount.has(account.id)) {
     return state.providersByAccount.get(account.id);
   }
@@ -941,6 +941,67 @@ async function startNewConversation(text) {
   }
 }
 
+function sandboxStateError(error) {
+  const message = String(error?.message || '');
+  if (/sandbox is paused|sandbox.*paused/i.test(message)) return 'paused';
+  if (/sandbox is starting|sandbox.*starting|not running/i.test(message)) return 'starting';
+  return null;
+}
+
+async function refreshConversation(client, id, epoch, accountId) {
+  try {
+    const items = await client.getConversation(id);
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return null;
+    const conversation = Array.isArray(items) ? items[0] : items?.items?.[0] ?? items;
+    if (conversation?.id && state.conversation?.id === conversation.id) state.conversation = conversation;
+    return conversation;
+  } catch {
+    return null;
+  }
+}
+
+async function waitForSandbox(client, conversationId, epoch, accountId, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    if (epoch !== applyEpoch || state.account?.id !== accountId) return false;
+    const conversation = await refreshConversation(client, conversationId, epoch, accountId);
+    const status = String(conversation?.sandbox_status || '').toUpperCase();
+    if (!status) return true;
+    if (status === 'RUNNING') return true;
+    if (status === 'ERROR' || status === 'MISSING') return false;
+  }
+  return true;
+}
+
+async function sendMessageWithResume(client, conversationId, text, conversation, epoch, accountId) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await client.sendMessage(conversationId, text);
+    } catch (error) {
+      lastError = error;
+      const sandboxState = sandboxStateError(error);
+      if (!sandboxState) throw error;
+      let current = conversation;
+      if (!current?.sandbox_id) {
+        const fromMessage = String(error?.message || '').match(/sandboxes\/([A-Za-z0-9_-]+)\/resume/);
+        if (fromMessage) current = { ...current, sandbox_id: fromMessage[1] };
+        else current = await refreshConversation(client, conversationId, epoch, accountId);
+      }
+      if (sandboxState === 'paused') {
+        if (!current?.sandbox_id || typeof client.resumeSandbox !== 'function') throw error;
+        await client.resumeSandbox(current.sandbox_id);
+      }
+      const ready = await waitForSandbox(client, conversationId, epoch, accountId);
+      if (!ready) {
+        throw new Error('El entorno de esta conversación no está disponible. Inicia una conversación nueva.');
+      }
+    }
+  }
+  throw lastError;
+}
+
 async function sendText(text) {
   if (!state.conversation?.id || !state.client || !canUseAccount(state.account, state.ctx?.profile)) return;
   const epoch = applyEpoch;
@@ -957,7 +1018,7 @@ async function sendText(text) {
   updateComposer();
 
   try {
-    await client.sendMessage(conversationId, text);
+    await sendMessageWithResume(client, conversationId, text, state.conversation, epoch, accountId);
   } catch (error) {
     if (epoch !== applyEpoch || state.account?.id !== accountId) return;
     state.conversation.execution_status = previous ?? 'idle';

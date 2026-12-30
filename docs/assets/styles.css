@@ -909,6 +909,8 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 }
 
 /* ---------- bienvenida ---------- */
+.welcome-page.is-checking .welcome-top,
+.welcome-page.is-checking .welcome-stage { visibility: hidden; }
 .welcome-page {
   position: relative;
   min-height: 100dvh;
