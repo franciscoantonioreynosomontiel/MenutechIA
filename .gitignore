@@ -9,3 +9,7 @@ coverage/
 
 # Datos locales con correos personales
 supabase/bootstrap.local.sql
+
+# Modelos 3D locales (se suben desde Configuración)
+docs/assets/models/*
+!docs/assets/models/.gitkeep

@@ -24,6 +24,7 @@ import {
   signOut,
   toast,
 } from './core.js';
+import { mountModelManager } from './model-manager.js';
 
 const nodes = {
   navEmail: document.getElementById('nav-email'),
@@ -37,6 +38,7 @@ const nodes = {
   userError: document.getElementById('user-error'),
   userGrid: document.getElementById('user-grid'),
   usersRefresh: document.getElementById('users-refresh'),
+  modelRefresh: document.getElementById('model-refresh'),
 };
 
 let ctx = null;
@@ -840,6 +842,13 @@ async function boot() {
     }
     bind();
     await refresh();
+    mountModelManager({
+      root: document.getElementById('model-manager'),
+      refreshButton: nodes.modelRefresh,
+    }).catch(() => {
+      const root = document.getElementById('model-manager');
+      if (root) root.innerHTML = '<p class="model-empty">No se pudo cargar la gestión de modelos.</p>';
+    });
   } catch (error) {
     document.body.innerHTML = `
       <div class="page-center">

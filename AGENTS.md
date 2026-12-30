@@ -8,6 +8,10 @@ Chat estático (`docs/`) sobre **OpenHands Cloud** con paneles laterales de obje
 e ideas dentro del chat. El frontend es HTML/CSS/JS; Supabase aporta Auth, Postgres con RLS y Vault
 para las claves. Se publica con GitHub Pages desde `/docs`.
 
+Antes del chat, `bienvenida.html` presenta un modelo 3D con mensajes en un globo
+y un botón **Comenzar** que lleva a cada rol a su interfaz. Los modelos se
+comprimen en el navegador y se guardan en tres calidades (alta, media y baja).
+
 Decisión actual: multiusuario con Supabase y páginas separadas. No hay servidor
 propio; la única pieza server-side es la Edge Function opcional `manage-users`, que
 usa la service role para crear, editar y eliminar usuarios sin exponerla.
@@ -34,24 +38,33 @@ rol en Configuración y solo para el superadmin**. Reglas visibles:
 ```text
 docs/index.html                 chat
 docs/login.html                 acceso
+docs/bienvenida.html            bienvenida 3D y botón Comenzar
 docs/objetivos.html             panel de objetivos del monitor
 docs/configuracion.html         administración (solo superadmin)
+docs/sw.js                      caché de modelos y visor
 docs/assets/styles.css          tema claro con naranjas (#f97316)
 docs/assets/js/core.js          Supabase, auth, RLS, Vault, OhClient, formato
 docs/assets/js/login.js         lógica del login
+docs/assets/js/bienvenida.js    mensajes, calidad del modelo y destino por rol
+docs/assets/js/model-manager.js compresión, subida y activación de modelos
 docs/assets/js/chat.js          chat limpio y espejo
 docs/assets/js/panels.js        paneles de objetivos e ideas
 docs/assets/js/monitor.js       panel a página completa del monitor
-docs/assets/js/configuracion.js usuarios, fichas y cuentas
-docs/assets/js/util.js          escapeHtml, el, toast, relativeTime
-docs/assets/js/config.js        URL y anon key de Supabase
+docs/assets/js/configuracion.js usuarios, fichas, cuentas y modelos
+docs/assets/js/util.js          escapeHtml, el, toast, relativeTime, stripEmoji
+docs/assets/js/config.js        URL y anon key de Supabase; Cloudinary y modelo
 docs/assets/js/vendor/supabase.js
+docs/assets/js/vendor/model-viewer.min.js
+docs/assets/js/vendor/meshopt_decoder.js
+docs/assets/js/vendor/gltf-optimizer.js
+docs/assets/models/             modelo local opcional (gitignored salvo .gitkeep)
 supabase/migrations/001_menutech_multiuser.sql
 supabase/migrations/002_menutech_account_config.sql
 supabase/migrations/003_menutech_admin_readonly.sql
 supabase/migrations/004_menutech_roles_monitor.sql
 supabase/migrations/005_menutech_objectives.sql
 supabase/migrations/006_menutech_objective_repo.sql
+supabase/migrations/007_menutech_models.sql
 supabase/functions/create-user/index.ts
 supabase/functions/manage-users/index.ts
 supabase/seed.example.sql
@@ -82,6 +95,9 @@ No hay `docs/assets/js/app.js`: se dividió en `core.js` + páginas.
   `devuelto`.
 - `mt_ideas(id, author_id, body, status, objective_id, created_at, updated_at)`;
   `status` es `nueva`, `objetivo` o `descartada`.
+- `mt_models(id, name, gltf_high_url, gltf_medium_url, gltf_low_url, poster_url,
+  size_high, size_medium, size_low, is_active, created_by, created_at)`; guarda
+  las tres versiones ya comprimidas. Solo puede haber un `is_active`.
 
 Funciones clave:
 
@@ -100,6 +116,8 @@ Funciones clave:
 - `mt_create_objective(title, assignees, idea_id, repository_url)`: solo
   superadmin; crea el objetivo, asigna devs activos y, si viene de una idea, la
   marca como objetivo.
+- `mt_activate_model(id)`: solo superadmin; desactiva el anterior y activa el
+  indicado. No devuelve las URLs.
 - Triggers: `mt_guard_assignee_changes` impide que un dev cambie la fila de otra
   persona o se apruebe solo; `mt_touch_assignee` guarda fechas;
   `mt_sync_objective` recalcula el estado global; `mt_log_objective_event` escribe
@@ -107,9 +125,11 @@ Funciones clave:
 
 ## Flujo
 
-1. `login.html` autentica por correo/contraseña y redirige a `index.html`
+1. `login.html` autentica por correo/contraseña y redirige a `bienvenida.html`
    (o a `configuracion.html` si el administrador aún no tiene cuentas). Un
-   `monitor` va siempre a `objetivos.html`.
+   `monitor` va siempre a `objetivos.html` y no ve la bienvenida. El botón
+   **Comenzar** de la bienvenida lleva al chat; si el superadmin no tiene cuenta
+   principal, lleva a Configuración.
 2. `index.html` asegura el perfil y carga solo las cuentas visibles por RLS.
 3. Al abrir una cuenta usable, pide la clave a `mt_account_key` con un cargador
    cacheado. El chat abre siempre la cuenta principal del superadmin (etiqueta con
@@ -153,6 +173,37 @@ Funciones clave:
     usa el mismo panel en modo monitor: pestañas por dev, fechas y estado de
     conexión, sin chat ni ideas.
 
+## Bienvenida y modelo 3D
+
+- `bienvenida.html` muestra un `model-viewer` en el centro, un globo de texto
+  encima y el botón **Comenzar** debajo. El primer mensaje es siempre
+  `Bienvenido al departamento de sistemas.`; los siguientes salen de
+  `CONFIG.welcome.messages`. El globo se puede pulsar o activar con Enter/Espacio
+  para avanzar. No hay emojis.
+- Si el modelo no está disponible, se muestra una cara de respaldo en CSS y el
+  botón sigue funcionando. El modelo se busca en este orden: direcciones de
+  `CONFIG.welcome`, modelo activo de `mt_models` y `assets/models/asistente.glb`.
+- La calidad se elige por equipo: baja en móvil, red lenta, poca memoria o pocos
+  núcleos; alta en pantallas grandes con recursos suficientes; media en el resto.
+  Se puede forzar con `?calidad=alta`, `?calidad=media` o `?calidad=baja`.
+- La gestión del modelo vive en Configuración, debajo de las tarjetas de usuarios.
+  El superadmin arrastra `.gltf` (con `.bin` y texturas `.png`) o un `.glb`, y se
+  generan tres GLB autocontenidos con texturas comprimidas y geometría meshopt:
+  alta (2048 px), media (1024 px) y baja (512 px). La versión baja queda pensada
+  para equipos y móviles de gama baja.
+- Las tres versiones se suben al almacenamiento de archivos y se guardan en
+  `mt_models`. Al activar una, la anterior se desactiva. Solo el superadmin sube,
+  activa o quita modelos.
+- `sw.js` guarda en caché el visor, el decodificador y los modelos (incluidos los
+  de Cloudinary) para no descargarlos en cada visita. La revalidación es como
+  máximo una vez al día, porque las URLs de subida llevan marca de tiempo.
+- `docs/assets/models/asistente.glb` es solo un respaldo local opcional. El
+  modelo real se sube desde Configuración.
+- `docs/assets/js/vendor/gltf-optimizer.js` es un bundle de navegador de glTF
+  Transform y meshoptimizer. Si se regenera, debe conservar las exportaciones
+  `optimizeGltf` y `optimizeGlb` y usar el decodificador local
+  `assets/js/vendor/meshopt_decoder.js`.
+
 ## Endpoints de OpenHands
 
 - `GET /api/v1/users/me`
@@ -192,6 +243,22 @@ Funciones clave:
   cuenta. `default_repository` es solo el valor inicial opcional.
 - No usar `user_metadata` para autorizar; el rol vive en `mt_profiles`.
 - No dar a `admin` ni a `monitor` acceso a `mt_account_key`.
+- La bienvenida es solo para perfiles activos que no sean `monitor`; el monitor
+  entra directo a `objetivos.html`. El primer mensaje del globo es fijo y siempre
+  va primero; no añadir emojis.
+- El modelo se muestra con `model-viewer` local y el decodificador meshopt local.
+  No cargar el visor desde una CDN ni mostrar marcas de almacenamiento en la
+  interfaz. El campo de Configuración se llama **Modelo de bienvenida**.
+- Solo el superadmin sube, activa o quita modelos. `mt_models` tiene RLS: los
+  perfiles activos solo leen el modelo activo; las escrituras son del superadmin.
+- Las subidas guardan tres GLB ya comprimidos (alta, media y baja), nunca el
+  archivo original. La geometría usa meshopt y las texturas se reducen a 2048,
+  1024 y 512 px. No volver a subir archivos sin comprimir a `mt_models`.
+- Las credenciales de Cloudinary que se pueden poner en `config.js` son solo el
+  nombre de la cuenta y una preset sin firma. La API key y el secreto nunca van en
+  `docs/`; si se necesitan subidas firmadas, van en una Edge Function.
+- `sw.js` solo cachea el visor, el decodificador y los modelos. No cachear HTML,
+  respuestas de Auth ni datos de objetivos.
 - `monitor` no entra al chat ni ve cuentas, claves o ideas. Si se abre
   `index.html`, el chat lo redirige a `objetivos.html`.
 - Solo el superadmin crea objetivos, los asigna y aprueba o devuelve. Un dev solo
@@ -242,7 +309,7 @@ Funciones clave:
 `node`/`deno` no ejecutan DOM. Se prueba con Chromium + `puppeteer-core` contra un
 servidor local que simula Supabase y OpenHands:
 
-- `config.js` se intercepta para apuntar a `http://127.0.0.1:12001`.
+- `config.js` se intercepta para apuntar a `http://127.0.0.1:12012`.
 - Supabase falso: auth, `mt_profiles`, `mt_openhands_accounts`, espejo, RPC de
   Vault y Edge Function `manage-users` (con respaldo `create-user`).
 - OpenHands falso: `users/me`, repositorios, conversaciones, start-tasks, eventos y
@@ -262,18 +329,27 @@ servidor local que simula Supabase y OpenHands:
   bloqueada, la tarjeta muestra el motivo y **Crear tarjeta** vuelve a crear la
   cuenta al desbloquearla.
 - La base se prueba con PostgreSQL real y stubs de `auth`/`vault`: RLS por rol,
-  `mt_create_objective`, transiciones de estado, eventos y borrado. El script vive
-  en `/tmp/mtpgt` (no se versiona) y debe terminar con `ALL TESTS PASSED`.
+  `mt_create_objective`, `mt_models`/`mt_activate_model`, transiciones de estado,
+  eventos y borrado. El script vive en `/tmp/mtpgt` (no se versiona) y debe
+  terminar con `ALL TESTS PASSED`.
 - Comprobar que el HTML visible no contiene `OpenHands`, `GitHub` ni `Supabase`; que
-  no hay bienvenida, sugerencias, atajo de teclado, `#quick-actions`, `#action-pr`
-  ni `#action-main`; que no aparecen avisos de cuenta/clave/repositorio; que no
+  no hay sugerencias, atajo de teclado, `#quick-actions`, `#action-pr` ni
+  `#action-main`; que no aparecen avisos de cuenta/clave/repositorio; que no
   existen `#account-key`, `#account-slug` ni `#account-repo`; que sí existen
   `#user-role`, el selector de rol en cada fila de usuario y `#repo-select` en el
   chat; y que no hay desbordamiento horizontal en móvil.
+- Bienvenida: modelo visible desde `CONFIG.welcome` o desde `mt_models`, primer
+  mensaje fijo, segundo mensaje, sin marcas ni emojis, monitor redirigido,
+  superadmin sin cuenta a Configuración, dev/admin al chat, login por rol,
+  service worker registrado, sin desbordamiento en móvil y selección de calidad
+  (alta/media/baja y móvil). El modelo se sube con `.gltf` + `.bin` + texturas y
+  con `.glb`; se comprueban tres versiones de tamaño decreciente, guardado activo,
+  aviso sin almacenamiento, detección de texturas faltantes, borrado y que la
+  segunda carga no vuelve a descargar el modelo.
 
 El arnés vive en `/tmp/menutech-ui` (no se versiona). Sirve `/docs` con un
-servidor estático, inyecta un Supabase falso y ejecuta Chromium con
-`puppeteer-core`. Comando:
+servidor estático, inyecta un Supabase falso, intercepta Cloudinary y ejecuta
+Chromium con `puppeteer-core`. Comando:
 
 ```bash
 cd /tmp/menutech-ui
@@ -282,13 +358,14 @@ node test.mjs
 
 Comprueba paneles, permisos por rol, creación con enlace de repositorio, marcado a
 revisión, ideas con filtro, ficha automática al crear un dev, Configuración
-privada y el cajón móvil.
+privada, el cajón móvil, la bienvenida 3D, la compresión y la caché.
 
 ## Puesta en marcha
 
 1. Ejecutar `001_menutech_multiuser.sql`, `002_menutech_account_config.sql`,
    `003_menutech_admin_readonly.sql`, `004_menutech_roles_monitor.sql`,
-   `005_menutech_objectives.sql` y `006_menutech_objective_repo.sql`.
+   `005_menutech_objectives.sql`, `006_menutech_objective_repo.sql` y
+   `007_menutech_models.sql`.
 2. Crear el primer perfil de administración con `bootstrap.example.sql` (o la copia
    local gitignored). La plantilla ya no crea usuarios ni cuentas de ejemplo.
 3. Desplegar `manage-users` y crear usuarios desde Configuración con su rol. Al
@@ -299,7 +376,14 @@ privada y el cajón móvil.
 5. Conectar la cuenta de repositorios dentro de cada cuenta interna. En
    Configuración se puede fijar un repositorio por defecto; en el chat cada persona
    elige el suyo.
-6. Abrir el panel **Objetivos** en el chat, escribir el primer objetivo, elegir
+6. En `docs/assets/js/config.js`, rellenar `cloudinary.cloudName` y
+   `cloudinary.uploadPreset` con una preset **sin firma** que permita archivos sin
+   formato y la carpeta `menutech/modelos`. No hace falta pegar la API key ni el
+   secreto.
+7. En Configuración, sección **Modelo de bienvenida**, arrastrar el `.gltf` con su
+   `.bin` y sus texturas `.png`, o un `.glb`. Al terminar, activar el modelo. La
+   bienvenida lo usará en la siguiente visita.
+8. Abrir el panel **Objetivos** en el chat, escribir el primer objetivo, elegir
    devs y, si hace falta, pegar el enlace del repositorio. El panel **Ideas** queda
    a la derecha para el resto del equipo. El `monitor` solo verá el panel de
    objetivos.
