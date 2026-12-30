@@ -8,6 +8,7 @@ import {
   agentActivity,
   cleanBrandText,
   canUseAccount,
+  canUseRestaurants,
   confirmAction,
   conversationStatus,
   createKeyLoader,
@@ -36,6 +37,7 @@ import {
   visibleMessage,
 } from './core.js';
 import { mountPanels } from './panels.js';
+import { mountRestaurants } from './restaurants.js';
 
 const state = {
   ctx: null,
@@ -73,7 +75,7 @@ const nodes = {
   repoBox: document.getElementById('repo-box'),
   repoSelect: document.getElementById('repo-select'),
   accountPill: document.getElementById('account-pill'),
-  userEmail: document.getElementById('user-email'),
+  userName: document.getElementById('user-name'),
   reviewLink: document.getElementById('review-link'),
   configLink: document.getElementById('config-link'),
   logout: document.getElementById('logout'),
@@ -261,14 +263,16 @@ async function loadRepositories(epoch) {
 }
 
 function renderUserChip() {
-  nodes.userEmail.textContent = state.ctx?.profile?.email ?? '';
-  nodes.reviewLink?.classList.toggle('hidden', !(isSuperadmin(state.ctx?.profile) || isAdmin(state.ctx?.profile)));
+  nodes.userName.textContent = state.ctx?.profile?.display_name || state.ctx?.profile?.email || '';
+  nodes.reviewLink?.classList.toggle(
+    'hidden',
+    !(isSuperadmin(state.ctx?.profile) || isAdmin(state.ctx?.profile) || isMonitor(state.ctx?.profile)),
+  );
   nodes.configLink.classList.toggle('hidden', !isSuperadmin(state.ctx?.profile));
 }
 
 function renderHeader() {
   const conversation = state.conversation;
-  nodes.topbar.classList.toggle('hidden', !conversation);
   const title = cleanBrandText(conversation?.title || '');
   nodes.title.textContent = title;
   document.title = title || 'Chat · MenutechIA';
@@ -1465,7 +1469,7 @@ async function boot() {
       location.replace('index.html');
       return;
     }
-    if (isMonitor(state.ctx.profile)) {
+    if (isMonitor(state.ctx.profile) && !canUseRestaurants(state.ctx.profile)) {
       location.replace('monitoreo.html');
       return;
     }
@@ -1484,7 +1488,8 @@ async function boot() {
     bind();
     renderUserChip();
     renderAccountSelector();
-    mountPanels({ ctx: state.ctx }).catch(() => {});
+    if (!isMonitor(state.ctx.profile)) mountPanels({ ctx: state.ctx }).catch(() => {});
+    if (canUseRestaurants(state.ctx.profile)) mountRestaurants({ ctx: state.ctx }).catch(() => {});
     const selected = preferredAccountId();
     await applyAccount(state.accounts.find((account) => account.id === selected) ?? null);
   } catch (error) {

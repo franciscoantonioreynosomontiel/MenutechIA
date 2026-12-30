@@ -1,4 +1,5 @@
 import {
+  canUseRestaurants,
   escapeHtml,
   friendlyError,
   getAuthContext,
@@ -11,7 +12,7 @@ import {
 import { mountPanels } from './panels.js';
 
 const nodes = {
-  email: document.getElementById('nav-email'),
+  user: document.getElementById('nav-user'),
   logout: document.getElementById('logout'),
   chat: document.getElementById('chat-link'),
   config: document.getElementById('config-link'),
@@ -48,8 +49,11 @@ async function boot() {
       return;
     }
 
-    nodes.email.textContent = ctx.profile.email ?? '';
-    nodes.chat?.classList.toggle('hidden', !(isSuperadmin(ctx.profile) || isAdmin(ctx.profile)));
+    nodes.user.textContent = ctx.profile.display_name || ctx.profile.email || '';
+    nodes.chat?.classList.toggle(
+      'hidden',
+      !(isSuperadmin(ctx.profile) || isAdmin(ctx.profile) || (isMonitor(ctx.profile) && canUseRestaurants(ctx.profile))),
+    );
     nodes.config?.classList.toggle('hidden', !isSuperadmin(ctx.profile));
 
     const ideasRoot = isSuperadmin(ctx.profile) || isAdmin(ctx.profile) ? nodes.ideas : null;

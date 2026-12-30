@@ -32,7 +32,7 @@ import { mountModelManager } from './model-manager.js';
 import { formatDate } from './util.js';
 
 const nodes = {
-  navEmail: document.getElementById('nav-email'),
+  navUser: document.getElementById('nav-user'),
   logout: document.getElementById('logout'),
   userForm: document.getElementById('user-form'),
   userName: document.getElementById('user-name'),
@@ -153,7 +153,7 @@ async function reportWriteError(error, fallback) {
 }
 
 function renderNav() {
-  nodes.navEmail.textContent = ctx?.profile?.email ?? '';
+  nodes.navUser.textContent = ctx?.profile?.display_name || ctx?.profile?.email || '';
 }
 
 function mainAccount() {
@@ -483,6 +483,17 @@ function accountBlock(profile, account) {
     </div>`;
 }
 
+function restaurantsBlock(profile) {
+  const id = escapeHtml(profile.id);
+  const enabled = profile.role === 'superadmin' || profile.can_restaurants === true;
+  const locked = profile.role === 'superadmin' || !canManageProfile(profile);
+  return `
+    <label class="switch-field user-card-rest">
+      <span class="switch-title">Restaurantes</span>
+      <input class="switch" type="checkbox" data-action="restaurants" data-id="${id}" ${enabled ? 'checked' : ''} ${locked ? 'disabled' : ''} />
+    </label>`;
+}
+
 function cardFooter(profile, manageable) {
   const id = escapeHtml(profile.id);
   const active = profile.is_active !== false;
@@ -520,6 +531,7 @@ function userCard(profile) {
         ${cardStatus(profile, account)}
       </header>
       ${accountBlock(profile, account)}
+      ${restaurantsBlock(profile)}
       ${cardFooter(profile, manageable)}
       ${editable ? userEditor(profile) : ''}
     </article>
@@ -879,8 +891,29 @@ async function handleUserAction(event) {
   }
 }
 
+async function handleRestaurantsChange(event) {
+  const input = event.target.closest('input[data-action="restaurants"]');
+  if (!input || input.disabled) return;
+  const profile = findProfile(input.dataset.id);
+  if (!profile || profile.role === 'superadmin') return;
+  const next = input.checked;
+  input.disabled = true;
+  try {
+    await dbUpdateProfile(profile.id, { can_restaurants: next });
+    profile.can_restaurants = next;
+    toast(next ? 'Panel de restaurantes activado.' : 'Panel de restaurantes desactivado.', { type: 'success' });
+  } catch (error) {
+    input.checked = !next;
+    const message = await reportWriteError(error, 'No se pudo cambiar el acceso a Restaurantes.');
+    if (message) toast(message, { type: 'error' });
+  } finally {
+    input.disabled = false;
+  }
+}
+
 function handleUserChange(event) {
   if (event.target.closest('select[data-action="role"]')) handleRoleChange(event);
+  else if (event.target.closest('input[data-action="restaurants"]')) handleRestaurantsChange(event);
 }
 
 async function saveAccountKey(account, input, button) {

@@ -62,6 +62,11 @@ export function isActive(profile) {
   return profile?.is_active !== false;
 }
 
+export function canUseRestaurants(profile) {
+  if (!profile) return false;
+  return isSuperadmin(profile) || (isActive(profile) && profile.can_restaurants === true);
+}
+
 // Igual que mt_can_use_account: el superadmin puede usar todas; un dev solo la
 // suya. Admin y monitor nunca usan cuentas.
 export function canUseAccount(account, profile) {
@@ -380,12 +385,25 @@ export async function getSession() {
   return data.session ?? null;
 }
 
+const PROFILE_COLUMNS = 'id,email,display_name,role,is_active,can_restaurants,created_at';
+const PROFILE_COLUMNS_LEGACY = 'id,email,display_name,role,is_active,created_at';
+
+function missingProfileColumn(error) {
+  return /can_restaurants|column .* does not exist|schema cache/i.test(String(error?.message ?? ''));
+}
+
 export async function ensureProfile(user) {
-  const columns = 'id,email,display_name,role,is_active,created_at';
-  const { data, error } = await AUTH.from('mt_profiles')
-    .select(columns)
+  let { data, error } = await AUTH.from('mt_profiles')
+    .select(PROFILE_COLUMNS)
     .eq('id', user.id)
     .maybeSingle();
+  if (error && missingProfileColumn(error)) {
+    ({ data, error } = await AUTH.from('mt_profiles')
+      .select(PROFILE_COLUMNS_LEGACY)
+      .eq('id', user.id)
+      .maybeSingle());
+    if (data) data = { ...data, can_restaurants: false };
+  }
   if (error) throw error;
   if (data) return data;
 
@@ -397,10 +415,10 @@ export async function ensureProfile(user) {
   };
   const { data: created, error: insertError } = await AUTH.from('mt_profiles')
     .insert(payload)
-    .select(columns)
+    .select(PROFILE_COLUMNS_LEGACY)
     .single();
   if (insertError) throw insertError;
-  return created;
+  return { ...created, can_restaurants: false };
 }
 
 export async function getAuthContext() {
@@ -444,9 +462,15 @@ export async function signOut() {
 }
 
 export async function loadProfiles() {
-  const { data, error } = await AUTH.from('mt_profiles')
-    .select('id,email,display_name,role,is_active,created_at')
+  let { data, error } = await AUTH.from('mt_profiles')
+    .select(PROFILE_COLUMNS)
     .order('created_at', { ascending: true });
+  if (error && missingProfileColumn(error)) {
+    ({ data, error } = await AUTH.from('mt_profiles')
+      .select(PROFILE_COLUMNS_LEGACY)
+      .order('created_at', { ascending: true }));
+    data = (data ?? []).map((profile) => ({ ...profile, can_restaurants: false }));
+  }
   if (error) throw error;
   return data ?? [];
 }
@@ -710,6 +734,20 @@ export async function loadIdeas() {
     .order('created_at', { ascending: false });
   if (error) throw error;
   return data ?? [];
+}
+
+export async function loadRestaurants() {
+  const { data, error } = await AUTH.rpc('mt_restaurants_list');
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function saveRestaurants(items, deleted = []) {
+  const { error } = await AUTH.rpc('mt_restaurants_save', {
+    p_items: items,
+    p_deleted: deleted,
+  });
+  if (error) throw error;
 }
 
 const MODEL_COLUMNS =

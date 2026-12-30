@@ -46,6 +46,7 @@ supabase/migrations/010_menutech_poster.sql
 supabase/migrations/011_menutech_activity.sql
 supabase/migrations/012_menutech_delete_conversations.sql
 supabase/migrations/013_menutech_git_provider.sql
+supabase/migrations/014_menutech_restaurants.sql
 ```
 
 La segunda añade `slug`, `auto_main` y `mt_account_has_key`. La tercera impide que
@@ -60,6 +61,10 @@ dejar nada escrito. La novena permite leer el modelo activo sin sesión para la
 bienvenida. La décima asegura la columna `poster_url` en instalaciones antiguas.
 La undécima guarda los inicios y cierres de sesión del reporte. La duodécima
 refuerza que solo el superadmin pueda borrar conversaciones y mensajes del espejo.
+La decimotercera fija la conexión de repositorios por cuenta. La decimocuarta
+añade el switch `can_restaurants`, la tabla `mt_restaurants` y las funciones
+`mt_restaurants_list` y `mt_restaurants_save`; las credenciales del host se
+guardan en Vault.
 
 Si el proyecto no tiene Vault habilitado, actívalo en
 **Database → Extensions → supabase_vault**. La migración intenta habilitarlo.
