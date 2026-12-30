@@ -416,7 +416,9 @@ Funciones clave:
   y, si el modo automático está apagado, preguntar si se prepara el PR. Puede
   nombrar servicios concretos si el cambio los requiere, pero no debe presentarse
   con el nombre de la plataforma del asistente ni afirmar que existe un PR si no
-  pudo subir la rama.
+  pudo subir la rama. Si el repositorio rechaza la escritura, debe intentar un fork
+  en la cuenta conectada y abrir la propuesta desde ahí; si tampoco puede, explicar
+  qué permiso falta.
 - Eventos: ordenar por `timestamp`; deduplicar por `id`.
 
 ## Verificación
